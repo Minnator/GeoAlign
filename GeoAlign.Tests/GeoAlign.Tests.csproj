@@ -1,4 +1,5 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+﻿
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <LangVersion>15</LangVersion>
@@ -6,6 +7,9 @@
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+
+    <NativeRuntimeIdentifier>$(RuntimeIdentifier)</NativeRuntimeIdentifier>
+    <NativeRuntimeIdentifier Condition="'$(NativeRuntimeIdentifier)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</NativeRuntimeIdentifier>
   </PropertyGroup>
 
   <ItemGroup>
@@ -16,5 +20,13 @@
 
   <ItemGroup>
     <ProjectReference Include="..\GeoAlign.Core\GeoAlign.Core.csproj" />
+  </ItemGroup>
+
+  <!-- Copy platform-specific SQLite library into the test output -->
+  <ItemGroup>
+    <Content Include="..\GeoAlign.Desktop\native\$(NativeRuntimeIdentifier)\*sqlite3*">
+      <Link>%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
 </Project>
