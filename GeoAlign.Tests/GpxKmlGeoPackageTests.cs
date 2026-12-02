@@ -1,0 +1,166 @@
+﻿#region
+
+using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using GeoAlign.Core;
+using NUnit.Framework;
+
+#endregion
+
+namespace GeoAlign.Tests;
+
+[TestFixture]
+public sealed unsafe partial class GpxKmlGeoPackageTests
+{
+   [Test]
+   public void Gpx_ReadsAndTransformsWaypoints()
+   {
+      var inputPath = Path.GetTempFileName();
+      var outputPath = Path.GetTempFileName();
+      try
+      {
+         File.WriteAllText(inputPath,
+                           """
+                           <?xml version="1.0" encoding="UTF-8"?>
+                           <gpx version="1.1">
+                             <wpt lat="55.0" lon="12.0">
+                               <ele>10.5</ele>
+                               <name>GCP_01</name>
+                             </wpt>
+                           </gpx>
+                           """);
+
+         var pts = GpxKmlIo.ReadGpxPoints(inputPath);
+         Assert.That(pts, Has.Count.EqualTo(1));
+         Assert.That(pts[0].Id, Is.EqualTo("GCP_01"));
+         Assert.That(pts[0].Coordinates, Is.EqualTo(new Point2D(12.0, 55.0)));
+
+         var shift = new Transform2D(1, 0, 1.5, 0, 1, -0.5);
+         GpxKmlIo.TransformGpxFile(inputPath, outputPath, shift.ApplyInPlace);
+
+         var transformed = GpxKmlIo.ReadGpxPoints(outputPath);
+         Assert.That(transformed[0].Coordinates.X, Is.EqualTo(13.5).Within(1e-6));
+         Assert.That(transformed[0].Coordinates.Y, Is.EqualTo(54.5).Within(1e-6));
+      }
+      finally
+      {
+         File.Delete(inputPath);
+         File.Delete(outputPath);
+      }
+   }
+
+   [Test]
+   public void Kml_ReadsAndTransformsCoordinatesPreservingAltitude()
+   {
+      var inputPath = Path.GetTempFileName();
+      var outputPath = Path.GetTempFileName();
+      try
+      {
+         File.WriteAllText(inputPath,
+                           """
+                           <?xml version="1.0" encoding="UTF-8"?>
+                           <kml xmlns="http://www.opengis.net/kml/2.2">
+                             <Document>
+                               <Placemark>
+                                 <name>SurveyLine</name>
+                                 <LineString>
+                                   <coordinates>10.0,50.0,42.5 20.0,60.0,45.0</coordinates>
+                                 </LineString>
+                               </Placemark>
+                             </Document>
+                           </kml>
+                           """);
+
+         var pts = GpxKmlIo.ReadKmlPoints(inputPath);
+         Assert.That(pts, Has.Count.EqualTo(1));
+         Assert.That(pts[0].Id, Is.EqualTo("SurveyLine"));
+         Assert.That(pts[0].Coordinates, Is.EqualTo(new Point2D(10.0, 50.0)));
+
+         var shift = new Transform2D(1, 0, 100.0, 0, 1, 200.0);
+         GpxKmlIo.TransformKmlFile(inputPath, outputPath, shift.ApplyInPlace);
+
+         var xml = File.ReadAllText(outputPath);
+         Assert.That(xml, Does.Contain("110.00000000,250.00000000,42.5"));
+         Assert.That(xml, Does.Contain("120.00000000,260.00000000,45.0"));
+      }
+      finally
+      {
+         File.Delete(inputPath);
+         File.Delete(outputPath);
+      }
+   }
+
+   [Test]
+   public void GeoPackage_ReadsAndTransformsPointWkb()
+   {
+      var inputPath = Path.ChangeExtension(Path.GetTempFileName(), ".gpkg");
+      var outputPath = Path.ChangeExtension(Path.GetTempFileName(), ".gpkg");
+      try
+      {
+         CreateTestGeoPackage(inputPath, 100.0, 200.0);
+
+         var pts = GeoPackageIo.ReadPointFeatures(inputPath);
+         Assert.That(pts, Has.Count.EqualTo(1));
+         Assert.That(pts[0].Coordinates, Is.EqualTo(new Point2D(100.0, 200.0)));
+
+         var shift = new Transform2D(2, 0, 50.0, 0, 2, -10.0);
+         GeoPackageIo.TransformFile(inputPath, outputPath, shift.ApplyInPlace);
+
+         var transformed = GeoPackageIo.ReadPointFeatures(outputPath);
+         Assert.That(transformed, Has.Count.EqualTo(1));
+         Assert.That(transformed[0].Coordinates.X, Is.EqualTo(250.0).Within(1e-9));
+         Assert.That(transformed[0].Coordinates.Y, Is.EqualTo(390.0).Within(1e-9));
+      }
+      finally
+      {
+         if (File.Exists(inputPath))
+            File.Delete(inputPath);
+         if (File.Exists(outputPath))
+            File.Delete(outputPath);
+      }
+   }
+
+   [LibraryImport("sqlite3", EntryPoint = "sqlite3_open", StringMarshalling = StringMarshalling.Utf8)]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   private static partial int SqliteOpen(string filename, out void* db);
+
+   [LibraryImport("sqlite3", EntryPoint = "sqlite3_close")]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   private static partial void SqliteClose(void* db);
+
+   [LibraryImport("sqlite3", EntryPoint = "sqlite3_exec", StringMarshalling = StringMarshalling.Utf8)]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   private static partial void SqliteExec(void* db, string sql, void* cb, void* arg, void** errMsg);
+
+   private static void CreateTestGeoPackage(string path, double x, double y)
+   {
+      // 8-byte GPKG header (little-endian, no envelope) + 21-byte WKB Point
+      Span<byte> blob = stackalloc byte[29];
+      blob[0] = (byte)'G';
+      blob[1] = (byte)'P';
+      blob[2] = 0;
+      blob[3] = 1;
+      BinaryPrimitives.WriteInt32LittleEndian(blob[4..8], 4326);
+      blob[8] = 1;
+      BinaryPrimitives.WriteUInt32LittleEndian(blob[9..13], 1);
+      BinaryPrimitives.WriteDoubleLittleEndian(blob[13..21], x);
+      BinaryPrimitives.WriteDoubleLittleEndian(blob[21..29], y);
+
+      var hex = Convert.ToHexString(blob);
+      if (SqliteOpen(path, out var db) != 0)
+         Assert.Inconclusive("sqlite3 native library not available in test output.");
+
+      try
+      {
+         SqliteExec(db, "CREATE TABLE gpkg_geometry_columns (table_name TEXT, column_name TEXT);", null, null, null);
+         SqliteExec(db, "INSERT INTO gpkg_geometry_columns VALUES ('points', 'geom');", null, null, null);
+         SqliteExec(db, "CREATE TABLE points (geom BLOB);", null, null, null);
+         SqliteExec(db, $"INSERT INTO points VALUES (X'{hex}');", null, null, null);
+      }
+      finally
+      {
+         SqliteClose(db);
+      }
+   }
+}

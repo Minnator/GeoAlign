@@ -1,7 +1,7 @@
 ﻿<Window xmlns = "https://github.com/avaloniaui" xmlns:x = "http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm = "using:GeoAlign.Desktop" x:Class = "GeoAlign.Desktop.MainWindow" x:DataType = "vm:MainViewModel"
-        Title="{Binding Loc.WindowTitle}" Width = "980" Height = "660" MinWidth = "820"
-        MinHeight = "500" Background = "#1E1F22">
+        Title = "{Binding Loc.WindowTitle}" Width = "980" Height = "660" MinWidth = "820" MinHeight = "500"
+        Background = "#1E1F22">
 
     <DockPanel Margin = "18" LastChildFill = "True">
 
@@ -14,29 +14,31 @@
                         CornerRadius = "6" Padding = "12">
                     <Grid ColumnDefinitions = "*,Auto">
                         <StackPanel Spacing = "2" VerticalAlignment = "Center">
-                            <TextBlock Text = "SOURCE DATASET (MISALIGNED)" FontSize = "11" FontWeight = "SemiBold"
+                            <TextBlock Text = "{Binding Loc.SourceHeader}" FontSize = "11" FontWeight = "SemiBold"
                                        Foreground = "#9DA3AE" />
                             <TextBlock Text = "{Binding SourceFileName}" FontSize = "14" FontWeight = "SemiBold"
                                        TextTrimming = "CharacterEllipsis" />
                             <TextBlock Text = "{Binding SourceFileDetails}" FontSize = "12" Foreground = "#9DA3AE" />
                         </StackPanel>
-                        <Button Grid.Column = "1" Content = "Open Source..." Click = "OnOpenSourceClick"
+                        <Button Grid.Column = "1" Content = "{Binding Loc.OpenSource}" Click = "OnOpenSourceClick"
                                 VerticalAlignment = "Center" Margin = "10,0,0,0"
-                                ToolTip.Tip = "Load the misaligned CSV file (ID,X,Y) containing fix points and survey points to be adjusted." />
+                                ToolTip.Tip = "{Binding Loc.TipOpenSource}" />
                     </Grid>
                 </Border>
 
                 <Border Grid.Column = "2" Background = "#2B2D30" BorderBrush = "#3F4247" BorderThickness = "1"
                         CornerRadius = "6" Padding = "12">
                     <Grid ColumnDefinitions = "*,Auto">
-                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
-                            <ComboBox ItemsSource="{Binding Languages}" SelectedItem="{Binding Loc.Language}" Width="105" />
-                            <Button Content="{Binding Loc.Help}" Click="OnHelpClick" />
-                            <Button Content="{Binding Loc.Calculate}" Click="OnCalculateClick" Classes="accent"
-                                    ToolTip.Tip="{Binding Loc.TipCalculate}" />
-                            <Button Content="{Binding Loc.Export}" Click="OnExportClick"
-                                    ToolTip.Tip="{Binding Loc.TipExport}" />
+                        <StackPanel Spacing = "2" VerticalAlignment = "Center">
+                            <TextBlock Text = "{Binding Loc.ReferenceHeader}" FontSize = "11" FontWeight = "SemiBold"
+                                       Foreground = "#9DA3AE" />
+                            <TextBlock Text = "{Binding ReferenceFileName}" FontSize = "14" FontWeight = "SemiBold"
+                                       TextTrimming = "CharacterEllipsis" />
+                            <TextBlock Text = "{Binding ReferenceFileDetails}" FontSize = "12" Foreground = "#9DA3AE" />
                         </StackPanel>
+                        <Button Grid.Column = "1" Content = "{Binding Loc.OpenReference}"
+                                Click = "OnOpenReferenceClick" VerticalAlignment = "Center" Margin = "10,0,0,0"
+                                ToolTip.Tip = "{Binding Loc.TipOpenReference}" />
                     </Grid>
                 </Border>
             </Grid>
@@ -47,25 +49,26 @@
                 <StackPanel Spacing = "8">
                     <Grid ColumnDefinitions = "Auto,*,Auto">
                         <StackPanel Orientation = "Horizontal" Spacing = "10" VerticalAlignment = "Center">
-                            <TextBlock Text = "Model:" VerticalAlignment = "Center" Foreground = "#C5CAD3" />
+                            <TextBlock Text = "{Binding Loc.ModelLabel}" VerticalAlignment = "Center"
+                                       Foreground = "#C5CAD3" />
                             <ComboBox ItemsSource = "{Binding Models}" SelectedItem = "{Binding SelectedModel}"
-                                      Width = "130"
-                                      ToolTip.Tip = "{Binding Loc.TipModel}" />
+                                      Width = "120" ToolTip.Tip = "{Binding Loc.TipModel}" />
 
-                            <TextBlock Text = "{Binding Loc.SourceCrsLabel}" VerticalAlignment = "Center" Margin = "10,0,0,0"
-                                       Foreground = "#C5CAD3" />
+                            <TextBlock Text = "{Binding Loc.SourceCrsLabel}" VerticalAlignment = "Center"
+                                       Margin = "6,0,0,0" Foreground = "#C5CAD3" />
                             <ComboBox ItemsSource = "{Binding CommonCrs}" SelectedItem = "{Binding SourceCrs}"
-                                      Width = "130"
-                                      ToolTip.Tip = "{Binding Loc.TipSourceCrs}" />
+                                      Width = "120" ToolTip.Tip = "{Binding Loc.TipSourceCrs}" />
 
-                            <TextBlock Text = "{Binding Loc.TargetCrsLabel}" VerticalAlignment = "Center" Margin = "10,0,0,0"
-                                       Foreground = "#C5CAD3" />
+                            <TextBlock Text = "{Binding Loc.TargetCrsLabel}" VerticalAlignment = "Center"
+                                       Margin = "6,0,0,0" Foreground = "#C5CAD3" />
                             <ComboBox ItemsSource = "{Binding CommonCrs}" SelectedItem = "{Binding TargetCrs}"
-                                      Width = "130"
-                                      ToolTip.Tip = "{Binding Loc.TipTargetCrs}" />
+                                      Width = "120" ToolTip.Tip = "{Binding Loc.TipTargetCrs}" />
                         </StackPanel>
 
                         <StackPanel Grid.Column = "2" Orientation = "Horizontal" Spacing = "8">
+                            <ComboBox ItemsSource = "{Binding Languages}" SelectedItem = "{Binding Loc.Language}"
+                                      Width = "100" VerticalAlignment = "Center" />
+                            <Button Content = "{Binding Loc.Help}" Click = "OnHelpClick" />
                             <Button Content = "{Binding Loc.Calculate}" Click = "OnCalculateClick" Classes = "accent"
                                     ToolTip.Tip = "{Binding Loc.TipCalculate}" />
                             <Button Content = "{Binding Loc.Export}" Click = "OnExportClick"
@@ -78,15 +81,13 @@
                 </StackPanel>
             </Border>
         </StackPanel>
-
         <!-- Bottom Status Bar -->
         <Border DockPanel.Dock = "Bottom" Background = "#2B2D30" BorderBrush = "#3F4247" BorderThickness = "1"
                 CornerRadius = "6" Padding = "12,8" Margin = "0,12,0,0">
             <Grid ColumnDefinitions = "*,Auto">
                 <TextBlock Text = "{Binding StatusText}" VerticalAlignment = "Center" Foreground = "#C5CAD3" />
                 <TextBlock Grid.Column = "1" Text = "{Binding RmseText}" FontWeight = "SemiBold"
-                           VerticalAlignment = "Center"
-                           ToolTip.Tip = "{Binding Loc.TipRmse}" />
+                           VerticalAlignment = "Center" ToolTip.Tip = "{Binding Loc.TipRmse}" />
             </Grid>
         </Border>
 
@@ -97,20 +98,20 @@
                 <!-- Header Row -->
                 <Grid DockPanel.Dock = "Top" Background = "#2B2D30" Margin = "0"
                       ColumnDefinitions = "56,120,*,*,*,*,110">
-                    <TextBlock Grid.Column = "0" Text = "{Binding Loc.UseLabel}" FontWeight = "SemiBold" Margin = "12,10,6,10"
-                               ToolTip.Tip = "{Binding Loc.TipUsePoint}" />
-                    <TextBlock Grid.Column = "1" Text = "{Binding Loc.PointIdLabel}" FontWeight = "SemiBold" Margin = "6,10" />
-                    <TextBlock Grid.Column = "2" Text = "{Binding Loc.SourceXLabel}" FontWeight = "SemiBold" TextAlignment = "Right"
+                    <TextBlock Grid.Column = "0" Text = "{Binding Loc.UseLabel}" FontWeight = "SemiBold"
+                               Margin = "12,10,6,10" ToolTip.Tip = "{Binding Loc.TipUsePoint}" />
+                    <TextBlock Grid.Column = "1" Text = "{Binding Loc.PointIdLabel}" FontWeight = "SemiBold"
                                Margin = "6,10" />
-                    <TextBlock Grid.Column = "3" Text = "{Binding Loc.SourceYLabel}" FontWeight = "SemiBold" TextAlignment = "Right"
-                               Margin = "6,10" />
-                    <TextBlock Grid.Column = "4" Text = "{Binding Loc.TargetXLabel}" FontWeight = "SemiBold" TextAlignment = "Right"
-                               Margin = "6,10" />
-                    <TextBlock Grid.Column = "5" Text = "{Binding Loc.TargetYLabel}" FontWeight = "SemiBold" TextAlignment = "Right"
-                               Margin = "6,10" />
-                    <TextBlock Grid.Column = "6" Text = "{Binding Loc.ResidualLabel}" FontWeight = "SemiBold" TextAlignment = "Right"
-                               Margin = "6,10,14,10"
-                               ToolTip.Tip = "{Binding Loc.TipResidual}" />
+                    <TextBlock Grid.Column = "2" Text = "{Binding Loc.SourceXLabel}" FontWeight = "SemiBold"
+                               TextAlignment = "Right" Margin = "6,10" />
+                    <TextBlock Grid.Column = "3" Text = "{Binding Loc.SourceYLabel}" FontWeight = "SemiBold"
+                               TextAlignment = "Right" Margin = "6,10" />
+                    <TextBlock Grid.Column = "4" Text = "{Binding Loc.TargetXLabel}" FontWeight = "SemiBold"
+                               TextAlignment = "Right" Margin = "6,10" />
+                    <TextBlock Grid.Column = "5" Text = "{Binding Loc.TargetYLabel}" FontWeight = "SemiBold"
+                               TextAlignment = "Right" Margin = "6,10" />
+                    <TextBlock Grid.Column = "6" Text = "{Binding Loc.ResidualLabel}" FontWeight = "SemiBold"
+                               TextAlignment = "Right" Margin = "6,10,14,10" ToolTip.Tip = "{Binding Loc.TipResidual}" />
                 </Grid>
 
                 <ScrollViewer>

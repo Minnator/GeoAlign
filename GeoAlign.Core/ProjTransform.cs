@@ -6,7 +6,9 @@ using System.Text;
 
 namespace GeoAlign.Core;
 
-public unsafe ref struct ProjTransform : IDisposable
+public delegate void PointTransformAction(Span<Point2D> points);
+
+public unsafe struct ProjTransform : IDisposable
 {
    private void* _ctx;
    private void* _pj;

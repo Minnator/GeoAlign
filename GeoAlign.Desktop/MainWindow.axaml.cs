@@ -1,14 +1,23 @@
-﻿using System.Buffers;
+﻿#region
+
+using System.Buffers;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using GeoAlign.Core;
+
+#endregion
 
 namespace GeoAlign.Desktop;
 
 public sealed partial class MainWindow : Window
 {
-   private static readonly FilePickerFileType[] GeoFileTypes = [new("Coordinate Files") { Patterns = ["*.csv", "*.txt"] }, FilePickerFileTypes.All];
+   private static readonly FilePickerFileType[] GeoFileTypes =
+   [
+      new("Coordinate Files") { Patterns = ["*.csv", "*.txt", "*.geojson", "*.shp", "*.shx", "*.tsv", "*.xyz"] }, FilePickerFileTypes.All,
+   ];
 
    private List<NamedPoint> _sourcePoints = [];
    private List<NamedPoint> _referencePoints = [];
@@ -19,6 +28,18 @@ public sealed partial class MainWindow : Window
       InitializeComponent();
    }
 
+   private string? _sourceFilePath;
+
+   private static List<NamedPoint> ReadDataset(string path) =>
+      Path.GetExtension(path).ToLowerInvariant() switch
+      {
+         ".geojson" => GeoJsonIo.ReadPointFeatures(path),
+         ".shp" => ShapefileIo.ReadPointRecords(path),
+         ".gpx" => GpxKmlIo.ReadGpxPoints(path),
+         ".kml" => GpxKmlIo.ReadKmlPoints(path),
+         ".gpkg" => GeoPackageIo.ReadPointFeatures(path),
+         _ => CsvCoordinateIo.ReadCsv(path),
+      };
    private MainViewModel Vm => (MainViewModel)DataContext!;
 
    private bool ShouldReproject => Vm.SourceCrs != "None" &&
@@ -26,36 +47,6 @@ public sealed partial class MainWindow : Window
                                    !string.Equals(Vm.SourceCrs, Vm.TargetCrs, StringComparison.OrdinalIgnoreCase);
 
    private static string ProjDataDir => Path.Combine(AppContext.BaseDirectory, "proj_data");
-
-   private async void OnOpenSourceClick(object? sender, RoutedEventArgs e)
-   {
-      var path = await PickFileAsync("Select Source Dataset");
-      if (path is null)
-         return;
-
-      _sourcePoints = CsvCoordinateIo.ReadCsv(path);
-      _lastTransform = null;
-      PairFixPoints();
-
-      Vm.SourceFileName = Path.GetFileName(path);
-      Vm.SourceFileDetails = $"{_sourcePoints.Count} points loaded";
-      Vm.StatusText = $"Loaded {_sourcePoints.Count} source points. Paired {Vm.FixPoints.Count} fix points.";
-   }
-
-   private async void OnOpenReferenceClick(object? sender, RoutedEventArgs e)
-   {
-      var path = await PickFileAsync("Select Reference Dataset");
-      if (path is null)
-         return;
-
-      _referencePoints = CsvCoordinateIo.ReadCsv(path);
-      _lastTransform = null;
-      PairFixPoints();
-
-      Vm.ReferenceFileName = Path.GetFileName(path);
-      Vm.ReferenceFileDetails = $"{_referencePoints.Count} control points loaded";
-      Vm.StatusText = $"Loaded {_referencePoints.Count} reference points. Paired {Vm.FixPoints.Count} fix points.";
-   }
 
    private void PairFixPoints()
    {
@@ -68,19 +59,17 @@ public sealed partial class MainWindow : Window
          refLookup[pt.Id] = pt.Coordinates;
 
       foreach (var src in _sourcePoints)
-      {
          if (refLookup.TryGetValue(src.Id, out var tgt))
          {
-            Vm.FixPoints.Add(new FixPointRow
+            Vm.FixPoints.Add(new()
             {
                Id = src.Id,
                SourceX = src.Coordinates.X,
                SourceY = src.Coordinates.Y,
                TargetX = tgt.X,
-               TargetY = tgt.Y
+               TargetY = tgt.Y,
             });
          }
-      }
    }
 
    private void OnCalculateClick(object? sender, RoutedEventArgs e)
@@ -106,8 +95,8 @@ public sealed partial class MainWindow : Window
 
          for (var i = 0; i < count; i++)
          {
-            srcSpan[i] = new Point2D(enabledRows[i].SourceX, enabledRows[i].SourceY);
-            tgtSpan[i] = new Point2D(enabledRows[i].TargetX, enabledRows[i].TargetY);
+            srcSpan[i] = new(enabledRows[i].SourceX, enabledRows[i].SourceY);
+            tgtSpan[i] = new(enabledRows[i].TargetX, enabledRows[i].TargetY);
          }
 
          if (ShouldReproject)
@@ -138,49 +127,123 @@ public sealed partial class MainWindow : Window
       }
    }
 
+   private async void OnOpenSourceClick(object? sender, RoutedEventArgs e)
+   {
+      var path = await PickFileAsync("Select Source Dataset");
+      if (path is null)
+         return;
+
+      _sourceFilePath = path;
+      _sourcePoints = ReadDataset(path);
+      _lastTransform = null;
+      PairFixPoints();
+
+      Vm.SourceFileName = Path.GetFileName(path);
+      Vm.SourceFileDetails = $"{_sourcePoints.Count} points loaded";
+      Vm.StatusText = $"Loaded {_sourcePoints.Count} source points. Paired {Vm.FixPoints.Count} fix points.";
+   }
+
+   private async void OnOpenReferenceClick(object? sender, RoutedEventArgs e)
+   {
+      var path = await PickFileAsync("Select Reference Dataset");
+      if (path is null)
+         return;
+
+      _referencePoints = ReadDataset(path);
+      _lastTransform = null;
+      PairFixPoints();
+
+      Vm.ReferenceFileName = Path.GetFileName(path);
+      Vm.ReferenceFileDetails = $"{_referencePoints.Count} control points loaded";
+      Vm.StatusText = $"Loaded {_referencePoints.Count} reference points. Paired {Vm.FixPoints.Count} fix points.";
+   }
+
    private async void OnExportClick(object? sender, RoutedEventArgs e)
    {
-      if (_lastTransform is null || _sourcePoints.Count == 0)
+      if (_lastTransform is null || _sourcePoints.Count == 0 || _sourceFilePath is null)
       {
          Vm.StatusText = "Run Calculate before exporting.";
          return;
       }
 
-      var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+      var srcExt = Path.GetExtension(_sourceFilePath).TrimStart('.');
+      var file = await StorageProvider.SaveFilePickerAsync(new()
       {
          Title = "Export Aligned Dataset",
-         DefaultExtension = "csv",
-         FileTypeChoices = GeoFileTypes
+         DefaultExtension = string.IsNullOrEmpty(srcExt) ? "csv" : srcExt,
+         FileTypeChoices = GeoFileTypes,
       });
 
       var path = file?.TryGetLocalPath();
       if (path is null)
          return;
 
-      var count = _sourcePoints.Count;
-      var coordsBuf = ArrayPool<Point2D>.Shared.Rent(count);
-      var outputBuf = ArrayPool<NamedPoint>.Shared.Rent(count);
+      var transform = _lastTransform.Value;
+      var proj = ShouldReproject ? ProjTransform.Create(Vm.SourceCrs, Vm.TargetCrs, ProjDataDir) : default;
+      var hasProj = ShouldReproject;
 
       try
       {
-         var coords = coordsBuf.AsSpan(0, count);
-         for (var i = 0; i < count; i++)
-            coords[i] = _sourcePoints[i].Coordinates;
-
-         if (ShouldReproject)
+         var outExt = Path.GetExtension(path).ToLowerInvariant();
+         if (outExt == ".geojson" && _sourceFilePath.EndsWith(".geojson", StringComparison.OrdinalIgnoreCase))
          {
-            using var proj = ProjTransform.Create(Vm.SourceCrs, Vm.TargetCrs, ProjDataDir);
-            proj.TransformInPlace(coords);
+            GeoJsonIo.TransformFile(_sourceFilePath, path, ApplyPipeline);
+            Vm.StatusText = $"Exported aligned GeoJSON to {Path.GetFileName(path)}.";
+            return;
          }
 
-         _lastTransform.Value.ApplyInPlace(coords);
+         if (outExt == ".shp" && _sourceFilePath.EndsWith(".shp", StringComparison.OrdinalIgnoreCase))
+         {
+            ShapefileIo.TransformFile(_sourceFilePath, path, ApplyPipeline);
+            Vm.StatusText = $"Exported aligned Shapefile to {Path.GetFileName(path)}.";
+            return;
+         }
+         
+         if (outExt == ".gpkg" && _sourceFilePath.EndsWith(".gpkg", StringComparison.OrdinalIgnoreCase))
+         {
+            GeoPackageIo.TransformFile(_sourceFilePath, path, ApplyPipeline);
+            Vm.StatusText = $"Exported aligned GeoPackage to {Path.GetFileName(path)}.";
+            return;
+         }
+         
+         if (outExt == ".gpx" && _sourceFilePath.EndsWith(".gpx", StringComparison.OrdinalIgnoreCase))
+         {
+            GpxKmlIo.TransformGpxFile(_sourceFilePath, path, ApplyPipeline);
+            Vm.StatusText = $"Exported aligned GPX to {Path.GetFileName(path)}.";
+            return;
+         }
+         
+         if (outExt == ".kml" && _sourceFilePath.EndsWith(".kml", StringComparison.OrdinalIgnoreCase))
+         {
+            GpxKmlIo.TransformKmlFile(_sourceFilePath, path, ApplyPipeline);
+            Vm.StatusText = $"Exported aligned KML to {Path.GetFileName(path)}.";
+            return;
+         }
 
-         var output = outputBuf.AsSpan(0, count);
-         for (var i = 0; i < count; i++)
-            output[i] = new NamedPoint(_sourcePoints[i].Id, coords[i]);
+         var count = _sourcePoints.Count;
+         var coordsBuf = ArrayPool<Point2D>.Shared.Rent(count);
+         var outputBuf = ArrayPool<NamedPoint>.Shared.Rent(count);
 
-         CsvCoordinateIo.WriteCsv(path, output);
-         Vm.StatusText = $"Exported {count} aligned points to {Path.GetFileName(path)}.";
+         try
+         {
+            var coords = coordsBuf.AsSpan(0, count);
+            for (var i = 0; i < count; i++)
+               coords[i] = _sourcePoints[i].Coordinates;
+
+            ApplyPipeline(coords);
+
+            var output = outputBuf.AsSpan(0, count);
+            for (var i = 0; i < count; i++)
+               output[i] = new(_sourcePoints[i].Id, coords[i]);
+
+            CsvCoordinateIo.WriteCsv(path, output);
+            Vm.StatusText = $"Exported {count} aligned points to {Path.GetFileName(path)}.";
+         }
+         finally
+         {
+            ArrayPool<Point2D>.Shared.Return(coordsBuf);
+            ArrayPool<NamedPoint>.Shared.Return(outputBuf);
+         }
       }
       catch (Exception ex)
       {
@@ -188,23 +251,33 @@ public sealed partial class MainWindow : Window
       }
       finally
       {
-         ArrayPool<Point2D>.Shared.Return(coordsBuf);
-         ArrayPool<NamedPoint>.Shared.Return(outputBuf);
+         if (hasProj)
+            proj.Dispose();
+      }
+
+      return;
+
+      void ApplyPipeline(Span<Point2D> pts)
+      {
+         if (hasProj)
+            proj.TransformInPlace(pts);
+
+         transform.ApplyInPlace(pts);
       }
    }
 
    private async Task<string?> PickFileAsync(string title)
    {
-      var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+      var files = await StorageProvider.OpenFilePickerAsync(new()
       {
          Title = title,
          AllowMultiple = false,
-         FileTypeFilter = GeoFileTypes
+         FileTypeFilter = GeoFileTypes,
       });
 
       return files.Count > 0 ? files[0].TryGetLocalPath() : null;
    }
-   
+
    private async void OnHelpClick(object? sender, RoutedEventArgs e)
    {
       var dialog = new Window
@@ -214,18 +287,18 @@ public sealed partial class MainWindow : Window
          Height = 440,
          CanResize = false,
          WindowStartupLocation = WindowStartupLocation.CenterOwner,
-         Background = Avalonia.Media.Brush.Parse("#1E1F22")
+         Background = Brush.Parse("#1E1F22"),
       };
 
       var closeButton = new Button
       {
          Content = Vm.Loc.HelpClose,
-         HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
-         Margin = new Avalonia.Thickness(0, 12, 0, 0)
+         HorizontalAlignment = HorizontalAlignment.Right,
+         Margin = new(0, 12, 0, 0),
       };
       closeButton.Click += (_, _) => dialog.Close();
 
-      var panel = new DockPanel { Margin = new Avalonia.Thickness(18) };
+      var panel = new DockPanel { Margin = new(18) };
       DockPanel.SetDock(closeButton, Dock.Bottom);
       panel.Children.Add(closeButton);
       panel.Children.Add(new ScrollViewer
@@ -233,10 +306,10 @@ public sealed partial class MainWindow : Window
          Content = new TextBlock
          {
             Text = Vm.Loc.HelpBody,
-            TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            TextWrapping = TextWrapping.Wrap,
             LineHeight = 20,
-            Foreground = Avalonia.Media.Brush.Parse("#E2E5EB")
-         }
+            Foreground = Brush.Parse("#E2E5EB"),
+         },
       });
 
       dialog.Content = panel;
