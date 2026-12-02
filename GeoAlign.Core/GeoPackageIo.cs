@@ -12,27 +12,7 @@ public static unsafe partial class GeoPackageIo
     
     static GeoPackageIo()
     {
-        NativeLibrary.SetDllImportResolver(typeof(GeoPackageIo).Assembly, ResolveSqlite);
-    }
-
-    private static nint ResolveSqlite(string libraryName, System.Reflection.Assembly assembly, DllImportSearchPath? searchPath)
-    {
-        if (libraryName != SQLITE_LIB)
-            return nint.Zero;
-
-        ReadOnlySpan<string> candidates = OperatingSystem.IsWindows()
-                                              ? ["sqlite3.dll"]
-                                              : OperatingSystem.IsMacOS()
-                                                  ? ["libsqlite3.dylib"]
-                                                  : ["libsqlite3.so.0", "libsqlite3.so"];
-
-        foreach (var candidate in candidates)
-        {
-            if (NativeLibrary.TryLoad(candidate, assembly, searchPath, out var handle))
-                return handle;
-        }
-
-        return nint.Zero;
+        NativeLibraryResolver.EnsureRegistered();
     }
 
     [LibraryImport(SQLITE_LIB, EntryPoint = "sqlite3_open", StringMarshalling = StringMarshalling.Utf8)]

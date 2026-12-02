@@ -22,10 +22,15 @@
     <ProjectReference Include="..\GeoAlign.Core\GeoAlign.Core.csproj" />
   </ItemGroup>
 
-  <!-- Copy platform-specific SQLite library into the test output -->
+  <!-- Copy platform-specific native libraries into the test output -->
   <ItemGroup>
-    <Content Include="..\GeoAlign.Desktop\native\$(NativeRuntimeIdentifier)\*sqlite3*">
+    <Content Include="..\GeoAlign.Desktop\native\$(NativeRuntimeIdentifier)\*">
       <Link>%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+
+    <Content Include="..\GeoAlign.Desktop\proj_data\**\*">
+      <Link>proj_data\%(RecursiveDir)%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>

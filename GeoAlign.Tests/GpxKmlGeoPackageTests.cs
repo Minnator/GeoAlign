@@ -121,6 +121,65 @@ public sealed unsafe partial class GpxKmlGeoPackageTests
       }
    }
 
+   [Test]
+   public void NativeLibraries_ProjThenSqlite()
+   {
+      VerifyProjTransformation();
+      VerifySqliteGeoPackage();
+   }
+
+   [Test]
+   public void NativeLibraries_SqliteThenProj()
+   {
+      VerifySqliteGeoPackage();
+      VerifyProjTransformation();
+   }
+
+   private static void VerifyProjTransformation()
+   {
+      var dataDir = Path.Combine(
+         AppContext.BaseDirectory, "proj_data");
+
+      using var transform = ProjTransform.Create(
+         "EPSG:4326", "EPSG:25832", dataDir);
+
+      var points = new Point2D[]
+      {
+         new Point2D(9.0, 49.0)
+      };
+
+      var count = transform.TransformInPlace(points);
+
+      Assert.That(count, Is.EqualTo((nuint)1));
+      Assert.That(points[0].X,
+         Is.EqualTo(500000.0).Within(0.01));
+      Assert.That(points[0].Y,
+         Is.EqualTo(5427455.781077).Within(0.01));
+   }
+
+   private static void VerifySqliteGeoPackage()
+   {
+      var path = Path.Combine(
+         Path.GetTempPath(), $"{Guid.NewGuid():N}.gpkg");
+
+      try
+      {
+         CreateTestGeoPackage(path, 100.0, 200.0);
+
+         var points = GeoPackageIo.ReadPointFeatures(path);
+
+         Assert.That(points, Has.Count.EqualTo(1));
+         Assert.That(points[0].Coordinates.X,
+            Is.EqualTo(100.0).Within(1e-9));
+         Assert.That(points[0].Coordinates.Y,
+            Is.EqualTo(200.0).Within(1e-9));
+      }
+      finally
+      {
+         File.Delete(path);
+      }
+   }
+
    [LibraryImport("sqlite3", EntryPoint = "sqlite3_open", StringMarshalling = StringMarshalling.Utf8)]
    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
    private static partial int SqliteOpen(string filename, out void* db);

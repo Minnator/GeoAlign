@@ -1,6 +1,5 @@
 ﻿#region
 
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -17,25 +16,7 @@ internal static unsafe partial class ProjNative
 
    static ProjNative()
    {
-      NativeLibrary.SetDllImportResolver(typeof(ProjNative).Assembly, ResolveLibrary);
-   }
-
-   private static nint ResolveLibrary(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
-   {
-      if (libraryName != LIB_NAME)
-         return nint.Zero;
-
-      ReadOnlySpan<string> candidates = OperatingSystem.IsWindows()
-                                           ? ["proj.dll", "proj_9.dll"]
-                                           : OperatingSystem.IsMacOS()
-                                              ? ["libproj.dylib", "libproj.25.dylib"]
-                                              : ["libproj.so", "libproj.so.25"];
-
-      foreach (var candidate in candidates)
-         if (NativeLibrary.TryLoad(candidate, assembly, searchPath, out var handle))
-            return handle;
-
-      return nint.Zero;
+      NativeLibraryResolver.EnsureRegistered();
    }
 
    [LibraryImport(LIB_NAME, EntryPoint = "proj_context_create")]
