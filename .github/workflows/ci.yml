@@ -1,0 +1,88 @@
+
+name: Cross-Platform CI
+
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (${{ matrix.rid }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            rid: win-x64
+
+          - os: ubuntu-24.04
+            rid: linux-x64
+
+          - os: macos-15
+            rid: osx-arm64
+
+          - os: macos-15-intel
+            rid: osx-x64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Display .NET environment
+        run: dotnet --info
+
+      - name: Install Linux native dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsqlite3-dev libproj-dev proj-data
+
+      - name: Prepare macOS development dependencies
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          brew install proj
+
+          PROJ_PREFIX="$(brew --prefix proj)"
+          NATIVE_DIR="GeoAlign.Desktop/native/${{ matrix.rid }}"
+
+          mkdir -p "$NATIVE_DIR"
+
+          cp -L "$PROJ_PREFIX/lib/libproj.dylib" "$NATIVE_DIR/"
+          cp "$PROJ_PREFIX/share/proj/proj.db" "GeoAlign.Desktop/proj_data/proj.db"
+
+          file "$NATIVE_DIR/libproj.dylib"
+          otool -L "$NATIVE_DIR/libproj.dylib"
+
+      - name: Restore dependencies
+        run: dotnet restore -p:PublishAot=false
+
+      - name: Build solution
+        run: dotnet build -c Release --no-restore -p:PublishAot=false
+
+      - name: Run all tests
+        run: dotnet test GeoAlign.Tests -c Release --no-build --no-restore
+
+      - name: Regression test - PROJ then SQLite
+        run: dotnet test GeoAlign.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~NativeLibraries_ProjThenSqlite"
+
+      - name: Regression test - SQLite then PROJ
+        run: dotnet test GeoAlign.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~NativeLibraries_SqliteThenProj"
