@@ -1,10 +1,12 @@
 
-name: Cross-Platform CI
+name: Cross-Platform CI & Release
 
 on:
   push:
     branches:
       - '**'
+    tags:
+      - 'v*'
   pull_request:
     branches:
       - master
@@ -15,7 +17,7 @@ permissions:
 
 jobs:
   test:
-    name: Test (${{ matrix.rid }})
+    name: Build & Test (${{ matrix.rid }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
 
@@ -53,9 +55,12 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libsqlite3-dev libproj-dev proj-data
+          sudo apt-get install -y libsqlite3-dev libproj-dev proj-data clang zlib1g-dev
 
-      - name: Prepare macOS development dependencies
+          rm -f GeoAlign.Desktop/native/linux-x64/libproj.so.25
+          cp /usr/share/proj/proj.db GeoAlign.Desktop/proj_data/proj.db
+
+      - name: Prepare macOS native dependencies
         if: runner.os == 'macOS'
         shell: bash
         run: |
@@ -87,34 +92,65 @@ jobs:
       - name: Regression test - SQLite then PROJ
         run: dotnet test GeoAlign.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~NativeLibraries_SqliteThenProj"
 
-      - name: Publish Windows Native AOT
-        if: runner.os == 'Windows'
-        run: dotnet publish GeoAlign.Desktop/GeoAlign.Desktop.csproj -c Release -r win-x64 --self-contained true -p:PublishAot=true -o publish/win-x64
+      - name: Publish Native AOT
+        run: dotnet publish GeoAlign.Desktop/GeoAlign.Desktop.csproj -c Release -r ${{ matrix.rid }} --self-contained true -p:PublishAot=true -o publish/${{ matrix.rid }}
 
-      - name: Upload Windows Native AOT artifact
+      - name: Copy license files
+        shell: bash
+        run: |
+          cp LICENSE THIRD-PARTY-NOTICES.txt "publish/${{ matrix.rid }}/"
+
+      - name: Package Windows
         if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "publish/${{ matrix.rid }}/*" -DestinationPath "GeoAlign-AOT-${{ matrix.rid }}.zip"
+
+      - name: Package Linux and macOS
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          tar -czf "GeoAlign-AOT-${{ matrix.rid }}.tar.gz" -C "publish/${{ matrix.rid }}" .
+
+      - name: Upload release package
         uses: actions/upload-artifact@v4
         with:
-          name: GeoAlign-AOT-win-x64
-          path: publish/win-x64/
+          name: GeoAlign-AOT-${{ matrix.rid }}
+          path: |
+            GeoAlign-AOT-${{ matrix.rid }}.zip
+            GeoAlign-AOT-${{ matrix.rid }}.tar.gz
           if-no-files-found: error
 
-      - name: Install Linux Native AOT prerequisites
-        if: runner.os == 'Linux'
-        run: sudo apt-get install -y clang zlib1g-dev
+  release:
+    name: Create GitHub Release
+    needs: test
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
 
-      - name: Publish Linux Native AOT
-        if: runner.os == 'Linux'
-        run: dotnet publish GeoAlign.Desktop/GeoAlign.Desktop.csproj -c Release -r linux-x64 --self-contained true -p:PublishAot=true -o publish/linux-x64
+    permissions:
+      contents: write
 
-      - name: Package Linux artifact
-        if: runner.os == 'Linux'
-        run: tar -czf GeoAlign-AOT-linux-x64.tar.gz -C publish/linux-x64 .
-
-      - name: Upload Linux Native AOT artifact
-        if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v4
+    steps:
+      - name: Download release packages
+        uses: actions/download-artifact@v4
         with:
-          name: GeoAlign-AOT-linux-x64
-          path: GeoAlign-AOT-linux-x64.tar.gz
-          if-no-files-found: error
+          path: artifacts
+          pattern: GeoAlign-AOT-*
+          merge-multiple: true
+
+      - name: Verify release packages
+        shell: bash
+        run: |
+          test -f artifacts/GeoAlign-AOT-win-x64.zip
+          test -f artifacts/GeoAlign-AOT-linux-x64.tar.gz
+          test -f artifacts/GeoAlign-AOT-osx-arm64.tar.gz
+          test -f artifacts/GeoAlign-AOT-osx-x64.tar.gz
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" artifacts/* \
+            --verify-tag \
+            --generate-notes
