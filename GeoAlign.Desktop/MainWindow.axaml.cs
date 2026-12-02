@@ -117,7 +117,7 @@ public sealed partial class MainWindow : Window
       {
          _lastTransform = null;
          Vm.RmseText = "RMSE: --";
-         Vm.StatusText = $"Error: {ex.Message}";
+         Vm.StatusText = $"Error: {ex.GetBaseException().Message}";
       }
       finally
       {
@@ -129,33 +129,49 @@ public sealed partial class MainWindow : Window
 
    private async void OnOpenSourceClick(object? sender, RoutedEventArgs e)
    {
-      var path = await PickFileAsync("Select Source Dataset");
-      if (path is null)
-         return;
+      try
+      {
+         var path = await PickFileAsync("Select Source Dataset");
+         if (path is null)
+            return;
 
-      _sourceFilePath = path;
-      _sourcePoints = ReadDataset(path);
-      _lastTransform = null;
-      PairFixPoints();
+         var points = ReadDataset(path);
 
-      Vm.SourceFileName = Path.GetFileName(path);
-      Vm.SourceFileDetails = $"{_sourcePoints.Count} points loaded";
-      Vm.StatusText = $"Loaded {_sourcePoints.Count} source points. Paired {Vm.FixPoints.Count} fix points.";
+         _sourceFilePath = path;
+         _sourcePoints = points;
+         _lastTransform = null;
+         PairFixPoints();
+
+         Vm.SourceFileName = Path.GetFileName(path);
+         Vm.SourceFileDetails = $"{_sourcePoints.Count} points loaded";
+         Vm.StatusText = $"Loaded {_sourcePoints.Count} source points. Paired {Vm.FixPoints.Count} fix points.";
+      }
+      catch (Exception ex)
+      {
+         Vm.StatusText = $"Import failed: {ex.GetBaseException().Message}";
+      }
    }
 
    private async void OnOpenReferenceClick(object? sender, RoutedEventArgs e)
    {
-      var path = await PickFileAsync("Select Reference Dataset");
-      if (path is null)
-         return;
+      try
+      {
+         var path = await PickFileAsync("Select Reference Dataset");
+         if (path is null)
+            return;
 
-      _referencePoints = ReadDataset(path);
-      _lastTransform = null;
-      PairFixPoints();
+         _referencePoints = ReadDataset(path);
+         _lastTransform = null;
+         PairFixPoints();
 
-      Vm.ReferenceFileName = Path.GetFileName(path);
-      Vm.ReferenceFileDetails = $"{_referencePoints.Count} control points loaded";
-      Vm.StatusText = $"Loaded {_referencePoints.Count} reference points. Paired {Vm.FixPoints.Count} fix points.";
+         Vm.ReferenceFileName = Path.GetFileName(path);
+         Vm.ReferenceFileDetails = $"{_referencePoints.Count} control points loaded";
+         Vm.StatusText = $"Loaded {_referencePoints.Count} reference points. Paired {Vm.FixPoints.Count} fix points.";
+      }
+      catch (Exception ex)
+      {
+         Vm.StatusText = $"Import failed: {ex.GetBaseException().Message}";
+      }
    }
 
    private async void OnExportClick(object? sender, RoutedEventArgs e)
@@ -177,14 +193,18 @@ public sealed partial class MainWindow : Window
       var path = file?.TryGetLocalPath();
       if (path is null)
          return;
-
       var transform = _lastTransform.Value;
-      var proj = ShouldReproject ? ProjTransform.Create(Vm.SourceCrs, Vm.TargetCrs, ProjDataDir) : default;
       var hasProj = ShouldReproject;
+      ProjTransform proj = default;
 
       try
       {
+         if (hasProj)
+            proj = ProjTransform.Create(
+               Vm.SourceCrs, Vm.TargetCrs, ProjDataDir);
+
          var outExt = Path.GetExtension(path).ToLowerInvariant();
+
          if (outExt == ".geojson" && _sourceFilePath.EndsWith(".geojson", StringComparison.OrdinalIgnoreCase))
          {
             GeoJsonIo.TransformFile(_sourceFilePath, path, ApplyPipeline);
@@ -247,7 +267,7 @@ public sealed partial class MainWindow : Window
       }
       catch (Exception ex)
       {
-         Vm.StatusText = $"Export failed: {ex.Message}";
+         Vm.StatusText = $"Export failed: {ex.GetBaseException().Message}";
       }
       finally
       {
