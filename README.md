@@ -133,7 +133,8 @@ On Linux and macOS, additional system libraries may be required.
 GitHub Actions automatically builds and tests GeoAlign on
 all four target architectures.
 
-Successful builds provide downloadable Native AOT artifacts.
+Native AOT artifacts are generated on version tags and
+manually triggered workflow runs.
 Version tags starting with v trigger the release workflow.
 
 ## License
