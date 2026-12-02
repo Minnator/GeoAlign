@@ -186,40 +186,64 @@ public sealed unsafe partial class GpxKmlGeoPackageTests
 
    [LibraryImport("sqlite3", EntryPoint = "sqlite3_close")]
    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-   private static partial void SqliteClose(void* db);
+   private static partial int SqliteClose(void* db);
 
    [LibraryImport("sqlite3", EntryPoint = "sqlite3_exec", StringMarshalling = StringMarshalling.Utf8)]
    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-   private static partial void SqliteExec(void* db, string sql, void* cb, void* arg, void** errMsg);
-
+   private static partial int SqliteExec(void* db, string sql, void* cb, void* arg, void** errMsg);
    private static void CreateTestGeoPackage(string path, double x, double y)
    {
-      // 8-byte GPKG header (little-endian, no envelope) + 21-byte WKB Point
+      // 8-byte GPKG header + 21-byte WKB Point
       Span<byte> blob = stackalloc byte[29];
       blob[0] = (byte)'G';
       blob[1] = (byte)'P';
       blob[2] = 0;
       blob[3] = 1;
+
       BinaryPrimitives.WriteInt32LittleEndian(blob[4..8], 4326);
+
       blob[8] = 1;
+
       BinaryPrimitives.WriteUInt32LittleEndian(blob[9..13], 1);
       BinaryPrimitives.WriteDoubleLittleEndian(blob[13..21], x);
       BinaryPrimitives.WriteDoubleLittleEndian(blob[21..29], y);
 
       var hex = Convert.ToHexString(blob);
-      if (SqliteOpen(path, out var db) != 0)
-         Assert.Inconclusive("sqlite3 native library not available in test output.");
+      var openResult = SqliteOpen(path, out var db);
+      var closeResult = 0;
 
       try
       {
-         SqliteExec(db, "CREATE TABLE gpkg_geometry_columns (table_name TEXT, column_name TEXT);", null, null, null);
-         SqliteExec(db, "INSERT INTO gpkg_geometry_columns VALUES ('points', 'geom');", null, null, null);
-         SqliteExec(db, "CREATE TABLE points (geom BLOB);", null, null, null);
-         SqliteExec(db, $"INSERT INTO points VALUES (X'{hex}');", null, null, null);
+         Assert.That(openResult, Is.EqualTo(0),
+            "Failed to open SQLite test database.");
+
+         ExecuteSqlChecked(db,
+            "CREATE TABLE gpkg_geometry_columns (table_name TEXT, column_name TEXT);");
+
+         ExecuteSqlChecked(db,
+            "INSERT INTO gpkg_geometry_columns VALUES ('points', 'geom');");
+
+         ExecuteSqlChecked(db,
+            "CREATE TABLE points (geom BLOB);");
+
+         ExecuteSqlChecked(db,
+            $"INSERT INTO points VALUES (X'{hex}');");
       }
       finally
       {
-         SqliteClose(db);
+         if (db != null)
+            closeResult = SqliteClose(db);
       }
+
+      Assert.That(closeResult, Is.EqualTo(0),
+         "Failed to close SQLite test database.");
+   }
+
+   private static void ExecuteSqlChecked(void* db, string sql)
+   {
+      var result = SqliteExec(db, sql, null, null, null);
+
+      Assert.That(result, Is.EqualTo(0),
+         $"SQLite statement failed: {sql}");
    }
 }
