@@ -98,9 +98,15 @@ jobs:
       - name: Regression test - SQLite then PROJ
         run: dotnet test GeoAlign.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~NativeLibraries_SqliteThenProj"
 
-      - name: Publish Native AOT
+      - name: Publish application
         if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
-        run: dotnet publish GeoAlign.Desktop/GeoAlign.Desktop.csproj -c Release -r ${{ matrix.rid }} --self-contained true -p:PublishAot=true -o publish/${{ matrix.rid }}
+        shell: bash
+        run: |
+          if [ "${{ matrix.rid }}" = "osx-x64" ]; then
+            dotnet publish GeoAlign.Desktop/GeoAlign.Desktop.csproj -c Release -r ${{ matrix.rid }} --self-contained true -p:PublishAot=false -o publish/${{ matrix.rid }}
+          else
+            dotnet publish GeoAlign.Desktop/GeoAlign.Desktop.csproj -c Release -r ${{ matrix.rid }} --self-contained true -p:PublishAot=true -o publish/${{ matrix.rid }}
+          fi
 
       - name: Copy license files
         if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')

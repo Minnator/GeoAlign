@@ -34,7 +34,11 @@ Extract the archive before launching the application.
 Keep the native libraries and the proj_data directory alongside
 the executable.
 
-Native AOT packages do not require a separate .NET installation.
+All published packages are self-contained and do not require
+a separate .NET installation.
+
+Windows, Linux and macOS ARM64 use Native AOT.
+macOS Intel uses regular self-contained publishing.
 
 ### Windows
 
@@ -133,7 +137,7 @@ On Linux and macOS, additional system libraries may be required.
 GitHub Actions automatically builds and tests GeoAlign on
 all four target architectures.
 
-Native AOT artifacts are generated on version tags and
+Release artifacts are generated on version tags and
 manually triggered workflow runs.
 Version tags starting with v trigger the release workflow.
 
