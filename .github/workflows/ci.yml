@@ -86,3 +86,15 @@ jobs:
 
       - name: Regression test - SQLite then PROJ
         run: dotnet test GeoAlign.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~NativeLibraries_SqliteThenProj"
+
+      - name: Publish Windows Native AOT
+        if: runner.os == 'Windows'
+        run: dotnet publish GeoAlign.Desktop/GeoAlign.Desktop.csproj -c Release -r win-x64 --self-contained true -p:PublishAot=true -o publish/win-x64
+
+      - name: Upload Windows Native AOT artifact
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: GeoAlign-AOT-win-x64
+          path: publish/win-x64/
+          if-no-files-found: error
