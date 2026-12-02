@@ -98,3 +98,23 @@ jobs:
           name: GeoAlign-AOT-win-x64
           path: publish/win-x64/
           if-no-files-found: error
+
+      - name: Install Linux Native AOT prerequisites
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y clang zlib1g-dev
+
+      - name: Publish Linux Native AOT
+        if: runner.os == 'Linux'
+        run: dotnet publish GeoAlign.Desktop/GeoAlign.Desktop.csproj -c Release -r linux-x64 --self-contained true -p:PublishAot=true -o publish/linux-x64
+
+      - name: Package Linux artifact
+        if: runner.os == 'Linux'
+        run: tar -czf GeoAlign-AOT-linux-x64.tar.gz -C publish/linux-x64 .
+
+      - name: Upload Linux Native AOT artifact
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: GeoAlign-AOT-linux-x64
+          path: GeoAlign-AOT-linux-x64.tar.gz
+          if-no-files-found: error
