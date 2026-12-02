@@ -1,0 +1,15 @@
+bin/
+obj/
+/packages/
+riderModule.iml
+/_ReSharper.Caches/
+
+# Mantle Shader Cache
+ShaderCache/
+*.spv
+# JetBrains Rider & IntelliJ
+.idea/
+*.idea/
+*.DotSettings.user
+*.zip
+imgui.ini
