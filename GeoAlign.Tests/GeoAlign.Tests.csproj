@@ -1,5 +1,4 @@
-﻿
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <LangVersion>15</LangVersion>
@@ -7,9 +6,6 @@
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-
-    <NativeRuntimeIdentifier>$(RuntimeIdentifier)</NativeRuntimeIdentifier>
-    <NativeRuntimeIdentifier Condition="'$(NativeRuntimeIdentifier)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</NativeRuntimeIdentifier>
   </PropertyGroup>
 
   <ItemGroup>
@@ -22,16 +18,5 @@
     <ProjectReference Include="..\GeoAlign.Core\GeoAlign.Core.csproj" />
   </ItemGroup>
 
-  <!-- Copy platform-specific native libraries into the test output -->
-  <ItemGroup>
-    <Content Include="..\GeoAlign.Desktop\native\$(NativeRuntimeIdentifier)\*">
-      <Link>%(Filename)%(Extension)</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
-
-    <Content Include="..\GeoAlign.Desktop\proj_data\**\*">
-      <Link>proj_data\%(RecursiveDir)%(Filename)%(Extension)</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
-  </ItemGroup>
+  <Import Project="..\NativeLibraries.targets" />
 </Project>
