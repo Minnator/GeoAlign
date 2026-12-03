@@ -77,12 +77,12 @@ public sealed unsafe partial class GpxKmlGeoPackageTests
          Assert.That(pts[0].Id, Is.EqualTo("SurveyLine"));
          Assert.That(pts[0].Coordinates, Is.EqualTo(new Point2D(10.0, 50.0)));
 
-         var shift = new Transform2D(1, 0, 100.0, 0, 1, 200.0);
+         var shift = new Transform2D(1, 0, 10.0, 0, 1, 5.0);
          GpxKmlIo.TransformKmlFile(inputPath, outputPath, shift.ApplyInPlace);
 
          var xml = File.ReadAllText(outputPath);
-         Assert.That(xml, Does.Contain("110.00000000,250.00000000,42.5"));
-         Assert.That(xml, Does.Contain("120.00000000,260.00000000,45.0"));
+         Assert.That(xml, Does.Contain("20.00000000,55.00000000,42.5"));
+         Assert.That(xml, Does.Contain("30.00000000,65.00000000,45.0"));
       }
       finally
       {

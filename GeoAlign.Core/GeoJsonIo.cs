@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using GeoAlign.Core;
 
 namespace GeoAlign;
@@ -11,6 +11,7 @@ public static class GeoJsonIo
       var points = new List<NamedPoint>();
 
       using var doc = JsonDocument.Parse(bytes);
+      RejectLegacyCrs(doc.RootElement);
       if (!doc.RootElement.TryGetProperty("features", out var features) ||
           features.ValueKind != JsonValueKind.Array)
          return points;
@@ -34,7 +35,9 @@ public static class GeoJsonIo
          var id = ExtractFeatureId(feature, index++);
          var x = coords[0].GetDouble();
          var y = coords[1].GetDouble();
-         points.Add(new NamedPoint(id, new Point2D(x, y)));
+         var point = new Point2D(x, y);
+         GeographicExport.Validate(point);
+         points.Add(new NamedPoint(id, point));
       }
 
       return points;
@@ -42,89 +45,117 @@ public static class GeoJsonIo
 
    public static void TransformFile(string inputPath, string outputPath, PointTransformAction transform)
    {
-      var inputBytes = File.ReadAllBytes(inputPath);
-      var reader = new Utf8JsonReader(inputBytes, new JsonReaderOptions { CommentHandling = JsonCommentHandling.Skip });
-
-      using var outStream = File.Create(outputPath);
-      using var writer = new Utf8JsonWriter(outStream, new JsonWriterOptions { Indented = true });
-
-      while (reader.Read())
+      using var doc = JsonDocument.Parse(File.ReadAllBytes(inputPath));
+      RejectLegacyCrs(doc.RootElement);
+      GeographicExport.WriteAtomically(inputPath, outputPath, temp =>
       {
-         switch (reader.TokenType)
-         {
-            case JsonTokenType.StartObject:
-               writer.WriteStartObject();
-               break;
-            case JsonTokenType.EndObject:
-               writer.WriteEndObject();
-               break;
-            case JsonTokenType.StartArray:
-               writer.WriteStartArray();
-               break;
-            case JsonTokenType.EndArray:
-               writer.WriteEndArray();
-               break;
-            case JsonTokenType.PropertyName:
-               var isCoords = reader.ValueTextEquals("coordinates"u8);
-               writer.WritePropertyName(reader.ValueSpan);
-               if (isCoords && reader.Read() && reader.TokenType == JsonTokenType.StartArray)
-                  TransformCoordinateArray(ref reader, writer, transform);
-               break;
-            case JsonTokenType.String:
-               writer.WriteStringValue(reader.ValueSpan);
-               break;
-            case JsonTokenType.Number:
-               writer.WriteNumberValue(reader.GetDouble());
-               break;
-            case JsonTokenType.True:
-               writer.WriteBooleanValue(true);
-               break;
-            case JsonTokenType.False:
-               writer.WriteBooleanValue(false);
-               break;
-            case JsonTokenType.Null:
-               writer.WriteNullValue();
-               break;
-         }
+         using var stream = File.Create(temp);
+         using var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true });
+         WriteSpatialObject(doc.RootElement, writer, transform);
+      });
+   }
+
+   // Legacy GeoJSON can declare a different CRS. Do not silently interpret it as WGS84.
+   private static void RejectLegacyCrs(JsonElement obj)
+   {
+      if (obj.ValueKind != JsonValueKind.Object)
+         throw new InvalidDataException("Invalid GeoJSON object.");
+      if (obj.TryGetProperty("crs", out _))
+         throw new InvalidDataException("Legacy GeoJSON CRS declarations are not supported.");
+      if (!obj.TryGetProperty("type", out var type))
+         throw new InvalidDataException("Missing GeoJSON type.");
+      switch (type.GetString())
+      {
+         case "FeatureCollection":
+            foreach (var feature in obj.GetProperty("features").EnumerateArray())
+               RejectLegacyCrs(feature);
+            break;
+         case "Feature":
+            var geometry = obj.GetProperty("geometry");
+            if (geometry.ValueKind != JsonValueKind.Null) RejectLegacyCrs(geometry);
+            break;
+         case "GeometryCollection":
+            foreach (var child in obj.GetProperty("geometries").EnumerateArray())
+               RejectLegacyCrs(child);
+            break;
       }
    }
 
-   private static void TransformCoordinateArray(ref Utf8JsonReader reader, Utf8JsonWriter writer, PointTransformAction transform)
+   private static void WriteSpatialObject(JsonElement obj, Utf8JsonWriter writer,
+      PointTransformAction transform)
    {
-      writer.WriteStartArray();
-
-      while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+      var type = obj.GetProperty("type").GetString();
+      int depth = type switch
       {
-         if (reader.TokenType == JsonTokenType.StartArray)
+         "Point" => 0,
+         "MultiPoint" or "LineString" => 1,
+         "MultiLineString" or "Polygon" => 2,
+         "MultiPolygon" => 3,
+         "Feature" or "FeatureCollection" or "GeometryCollection" => -1,
+         _ => throw new InvalidDataException($"Unsupported GeoJSON type: {type}.")
+      };
+      string required = type switch
+      {
+         "Feature" => "geometry",
+         "FeatureCollection" => "features",
+         "GeometryCollection" => "geometries",
+         _ => "coordinates"
+      };
+      if (!obj.TryGetProperty(required, out _))
+         throw new InvalidDataException($"Missing GeoJSON member: {required}.");
+
+      writer.WriteStartObject();
+      foreach (var property in obj.EnumerateObject())
+      {
+         // Bounding boxes are optional and no longer valid after transformation.
+         if (property.NameEquals("bbox")) continue;
+         writer.WritePropertyName(property.Name);
+         if (depth >= 0 && property.NameEquals("coordinates"))
+            WriteCoordinates(property.Value, depth, writer, transform);
+         else if (type == "Feature" && property.NameEquals("geometry") &&
+                  property.Value.ValueKind != JsonValueKind.Null)
+            WriteSpatialObject(property.Value, writer, transform);
+         else if ((type == "FeatureCollection" && property.NameEquals("features")) ||
+                  (type == "GeometryCollection" && property.NameEquals("geometries")))
          {
-            TransformCoordinateArray(ref reader, writer, transform);
-            continue;
+            writer.WriteStartArray();
+            foreach (var child in property.Value.EnumerateArray())
+               WriteSpatialObject(child, writer, transform);
+            writer.WriteEndArray();
          }
+         else
+            property.Value.WriteTo(writer);
+      }
+      writer.WriteEndObject();
+   }
 
-         if (reader.TokenType == JsonTokenType.Number)
+   private static void WriteCoordinates(JsonElement array, int depth, Utf8JsonWriter writer,
+      PointTransformAction transform)
+   {
+      if (array.ValueKind != JsonValueKind.Array)
+         throw new InvalidDataException("Invalid GeoJSON coordinate array.");
+      writer.WriteStartArray();
+      if (depth > 0)
+      {
+         foreach (var child in array.EnumerateArray())
+            WriteCoordinates(child, depth - 1, writer, transform);
+      }
+      else if (array.GetArrayLength() != 0)
+      {
+         if (array.GetArrayLength() < 2)
+            throw new InvalidDataException("Invalid GeoJSON coordinate pair.");
+         var source = new Point2D(array[0].GetDouble(), array[1].GetDouble());
+         GeographicExport.Validate(source);
+         var point = GeographicExport.Transform(source.X, source.Y, transform);
+         writer.WriteNumberValue(point.X);
+         writer.WriteNumberValue(point.Y);
+         for (int i = 2; i < array.GetArrayLength(); i++)
          {
-            var x = reader.GetDouble();
-            if (!reader.Read() || reader.TokenType != JsonTokenType.Number)
-               throw new InvalidDataException("Invalid GeoJSON coordinate pair.");
-
-            var y = reader.GetDouble();
-            Span<Point2D> pt = [new(x, y)];
-            transform(pt);
-
-            writer.WriteNumberValue(pt[0].X);
-            writer.WriteNumberValue(pt[0].Y);
-
-            // Preserve optional Z/M ordinates verbatim
-            while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
-            {
-               if (reader.TokenType == JsonTokenType.Number)
-                  writer.WriteNumberValue(reader.GetDouble());
-            }
-
-            break;
+            if (array[i].ValueKind != JsonValueKind.Number)
+               throw new InvalidDataException("Invalid additional coordinate ordinate.");
+            array[i].WriteTo(writer);
          }
       }
-
       writer.WriteEndArray();
    }
 
