@@ -1,4 +1,4 @@
-﻿#region
+#region
 
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -86,7 +86,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         TransformModel.Affine
    ];
 
-   public string[] CommonCrs { get; } =
+   public ObservableCollection<string> CommonCrs { get; } =
    [
        "None",
         "EPSG:4326",
@@ -186,7 +186,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
          field = value;
          OnPropertyChanged();
       }
-   } = "Select the misaligned CSV dataset";
+   } = "Select the source dataset";
 
    public string ReferenceFileName
    {
@@ -212,7 +212,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
          field = value;
          OnPropertyChanged();
       }
-   } = "Select the trusted control-point CSV";
+   } = "Select the reference dataset";
 
    public TransformModel SelectedModel
    {
@@ -227,6 +227,18 @@ public sealed class MainViewModel : INotifyPropertyChanged
          OnPropertyChanged(nameof(ModelDescription));
       }
    } = TransformModel.Helmert;
+
+   public string AddCrsOption(string? crs)
+   {
+      if (string.IsNullOrWhiteSpace(crs))
+         return "None";
+      var existing = CommonCrs.FirstOrDefault(value =>
+         string.Equals(value, crs, StringComparison.OrdinalIgnoreCase));
+      if (existing is not null)
+         return existing;
+      CommonCrs.Add(crs);
+      return crs;
+   }
 
    public string SourceCrs
    {
@@ -265,7 +277,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
          field = value;
          OnPropertyChanged();
       }
-   } = "Load source and reference CSV datasets to begin.";
+   } = "Load a source dataset to begin.";
 
    public string RmseText
    {

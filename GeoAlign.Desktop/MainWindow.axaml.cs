@@ -1,4 +1,4 @@
-﻿#region
+#region
 
 using System.Buffers;
 using System.ComponentModel;
@@ -39,6 +39,8 @@ public sealed partial class MainWindow : Window
    private List<NamedPoint> _referencePoints = [];
 
    private string? _sourceFilePath;
+   private string? _detectedSourceCrs;
+   private string? _detectedReferenceCrs;
    private MainViewModel? _observedVm;
    private CalculationResult? _lastCalculation;
 
@@ -187,6 +189,28 @@ public sealed partial class MainWindow : Window
       }
    }
 
+   private void ValidateSelectedCrs()
+   {
+      if (Vm.RequiresReprojection && _detectedSourceCrs is not null &&
+         !CrsMetadata.AreEquivalent(_detectedSourceCrs, Vm.SourceCrs, ProjDataDir))
+         throw new InvalidOperationException(
+           $"Source CRS must match the detected CRS ({_detectedSourceCrs}).");
+
+      if (!Vm.RequiresAlignment)
+         return;
+
+      if (Vm.RequiresReprojection && _detectedReferenceCrs is not null &&
+         !CrsMetadata.AreEquivalent(_detectedReferenceCrs, Vm.TargetCrs, ProjDataDir))
+         throw new InvalidOperationException(
+           $"Target CRS must match the detected reference CRS ({_detectedReferenceCrs}).");
+
+      if (!Vm.RequiresReprojection && _detectedSourceCrs is not null &&
+         _detectedReferenceCrs is not null &&
+         !CrsMetadata.AreEquivalent(_detectedSourceCrs, _detectedReferenceCrs, ProjDataDir))
+         throw new InvalidOperationException(
+           "Source and reference use different CRS. Choose Combined transformation.");
+   }
+
    private void OnCalculateClick(
        object? sender,
        RoutedEventArgs e)
@@ -200,6 +224,8 @@ public sealed partial class MainWindow : Window
             throw new InvalidOperationException(
                 "Load a source dataset first.");
          }
+
+         ValidateSelectedCrs();
 
          using var pipeline = new TransformationPipeline(
              Vm.SelectedMode,
@@ -319,9 +345,12 @@ public sealed partial class MainWindow : Window
             return;
 
          var points = ReadDataset(path);
+         var crs = DatasetCrsDetector.Detect(path, ProjDataDir);
 
          _sourceFilePath = path;
+         _detectedSourceCrs = crs;
          _sourcePoints = points;
+         Vm.SourceCrs = Vm.AddCrsOption(crs);
 
          InvalidateCalculation();
          PairFixPoints();
@@ -329,7 +358,7 @@ public sealed partial class MainWindow : Window
          Vm.SourceFileName = Path.GetFileName(path);
 
          Vm.SourceFileDetails =
-             $"{_sourcePoints.Count} points loaded";
+             $"{_sourcePoints.Count} points loaded | CRS: {crs ?? "unknown"}";
 
          Vm.StatusText = Vm.RequiresAlignment
              ? $"Loaded {_sourcePoints.Count} source points. Paired {Vm.FixPoints.Count} control points."
@@ -354,7 +383,11 @@ public sealed partial class MainWindow : Window
          if (path is null)
             return;
 
-         _referencePoints = ReadDataset(path);
+         var points = ReadDataset(path);
+         var crs = DatasetCrsDetector.Detect(path, ProjDataDir);
+         _referencePoints = points;
+         _detectedReferenceCrs = crs;
+         Vm.TargetCrs = Vm.AddCrsOption(crs);
 
          InvalidateCalculation();
          PairFixPoints();
@@ -362,7 +395,7 @@ public sealed partial class MainWindow : Window
          Vm.ReferenceFileName = Path.GetFileName(path);
 
          Vm.ReferenceFileDetails =
-             $"{_referencePoints.Count} control points loaded";
+             $"{_referencePoints.Count} control points loaded | CRS: {crs ?? "unknown"}";
 
          Vm.StatusText =
              $"Loaded {_referencePoints.Count} reference points. Paired {Vm.FixPoints.Count} control points.";
@@ -383,8 +416,7 @@ public sealed partial class MainWindow : Window
 
       return extension switch
       {
-         ".shp" => true,
-         ".gpkg" => !requiresReprojection,
+         ".shp" or ".gpkg" => true,
 
          ".geojson" or ".gpx" or ".kml" =>
              !requiresReprojection ||
@@ -509,7 +541,10 @@ public sealed partial class MainWindow : Window
             case ".gpkg":
                GeoPackageIo.TransformFile(
                    sourcePath, path,
-                   pipeline.ApplyInPlace);
+                   pipeline.ApplyInPlace,
+                   pipeline.RequiresReprojection ? calculation.SourceCrs : null,
+                   pipeline.RequiresReprojection ? calculation.TargetCrs : null,
+                   ProjDataDir);
                break;
 
             case ".gpx":

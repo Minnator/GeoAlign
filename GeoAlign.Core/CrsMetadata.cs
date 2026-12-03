@@ -93,4 +93,61 @@ public static unsafe class CrsMetadata
             ProjNative.ContextDestroy(ctx);
         }
     }
+    // Only accept an unambiguous, equivalent EPSG match for a 2D CRS.
+    public static string? IdentifyEpsg(string? definition, string? dataDir = null)
+    {
+        if (string.IsNullOrWhiteSpace(definition) ||
+            definition.Equals("undefined", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var ctx = CreateContext(dataDir);
+        void* obj = null;
+        void* list = null;
+        int* confidence = null;
+        try
+        {
+            obj = ProjNative.Create(ctx, definition);
+            if (obj == null || ProjNative.IsCrs(obj) == 0)
+                return null;
+
+            list = ProjNative.Identify(ctx, obj, "EPSG", null, &confidence);
+            if (list == null || confidence == null)
+                return null;
+
+            string? match = null;
+            for (var i = 0; i < ProjNative.ListGetCount(list); i++)
+            {
+                if (confidence[i] < 90)
+                    continue;
+                var candidate = ProjNative.ListGet(ctx, list, i);
+                if (candidate == null)
+                    continue;
+                try
+                {
+                    // PJ_TYPE_GEOGRAPHIC_2D_CRS = 12; PJ_TYPE_PROJECTED_CRS = 15.
+                    if (ProjNative.GetObjectType(candidate) is not (12 or 15) ||
+                        ProjNative.IsEquivalentTo(obj, candidate,
+                            ProjNative.PJ_COMP_EQUIVALENT_EXCEPT_AXIS_ORDER_GEOGCRS) == 0)
+                        continue;
+                    var ptr = ProjNative.GetIdCode(candidate, 0);
+                    var code = ptr == null ? null : Marshal.PtrToStringUTF8((nint)ptr);
+                    if (!int.TryParse(code, out var epsg) || epsg <= 0)
+                        continue;
+                    var value = $"EPSG:{epsg}";
+                    if (match is not null && match != value)
+                        return null;
+                    match = value;
+                }
+                finally { ProjNative.Destroy(candidate); }
+            }
+            return match;
+        }
+        finally
+        {
+            if (confidence != null) ProjNative.IntListDestroy(confidence);
+            if (list != null) ProjNative.ListDestroy(list);
+            if (obj != null) ProjNative.Destroy(obj);
+            ProjNative.ContextDestroy(ctx);
+        }
+    }
 }

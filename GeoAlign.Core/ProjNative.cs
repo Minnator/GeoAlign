@@ -82,4 +82,32 @@ internal static unsafe partial class ProjNative
    [LibraryImport(LIB_NAME, EntryPoint = "proj_as_wkt")]
    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
    public static partial byte* AsWkt(void* ctx, void* obj, int type, byte** options);
+   [LibraryImport(LIB_NAME, EntryPoint = "proj_identify", StringMarshalling = StringMarshalling.Utf8)]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   public static partial void* Identify(void* ctx, void* obj, string authority,
+      byte** options, int** confidence);
+
+   [LibraryImport(LIB_NAME, EntryPoint = "proj_list_get_count")]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   public static partial int ListGetCount(void* list);
+
+   [LibraryImport(LIB_NAME, EntryPoint = "proj_list_get")]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   public static partial void* ListGet(void* ctx, void* list, int index);
+
+   [LibraryImport(LIB_NAME, EntryPoint = "proj_list_destroy")]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   public static partial void ListDestroy(void* list);
+
+   [LibraryImport(LIB_NAME, EntryPoint = "proj_int_list_destroy")]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   public static partial void IntListDestroy(int* list);
+
+   [LibraryImport(LIB_NAME, EntryPoint = "proj_get_id_code")]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   public static partial byte* GetIdCode(void* obj, int index);
+
+   [LibraryImport(LIB_NAME, EntryPoint = "proj_get_type")]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   public static partial int GetObjectType(void* obj);
 }

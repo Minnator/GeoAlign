@@ -7,10 +7,9 @@ public static class GeoJsonIo
 {
    public static List<NamedPoint> ReadPointFeatures(string path)
    {
-      var bytes = File.ReadAllBytes(path);
       var points = new List<NamedPoint>();
 
-      using var doc = JsonDocument.Parse(bytes);
+      using var doc = ReadDocument(path);
       RejectLegacyCrs(doc.RootElement);
       if (!doc.RootElement.TryGetProperty("features", out var features) ||
           features.ValueKind != JsonValueKind.Array)
@@ -45,7 +44,7 @@ public static class GeoJsonIo
 
    public static void TransformFile(string inputPath, string outputPath, PointTransformAction transform)
    {
-      using var doc = JsonDocument.Parse(File.ReadAllBytes(inputPath));
+      using var doc = ReadDocument(inputPath);
       RejectLegacyCrs(doc.RootElement);
       GeographicExport.WriteAtomically(inputPath, outputPath, temp =>
       {
@@ -53,6 +52,16 @@ public static class GeoJsonIo
          using var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true });
          WriteSpatialObject(doc.RootElement, writer, transform);
       });
+   }
+
+   // Accept a UTF-8 BOM on input; Utf8JsonWriter emits UTF-8 without a BOM.
+   private static JsonDocument ReadDocument(string path)
+   {
+      var bytes = File.ReadAllBytes(path);
+      var offset = bytes.Length >= 3 &&
+                   bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF
+          ? 3 : 0;
+      return JsonDocument.Parse(bytes.AsMemory(offset));
    }
 
    // Legacy GeoJSON can declare a different CRS. Do not silently interpret it as WGS84.
