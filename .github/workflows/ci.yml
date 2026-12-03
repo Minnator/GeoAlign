@@ -100,11 +100,14 @@ jobs:
         if: env.PACKAGE_BUILD == 'true'
         shell: bash
         run: |
-          if [ "${{ matrix.rid }}" = "osx-x64" ]; then
-            dotnet publish GeoAlign.Desktop/GeoAlign.Desktop.csproj -c Release -r ${{ matrix.rid }} --self-contained true -p:PublishAot=false -o publish/${{ matrix.rid }}
-          else
-            dotnet publish GeoAlign.Desktop/GeoAlign.Desktop.csproj -c Release -r ${{ matrix.rid }} --self-contained true -p:PublishAot=true -o publish/${{ matrix.rid }}
-          fi
+          dotnet publish GeoAlign.Desktop/GeoAlign.Desktop.csproj \
+            -c Release \
+            -r ${{ matrix.rid }} \
+            --self-contained true \
+            -p:PublishAot=false \
+            -p:PublishSingleFile=true \
+            -p:DebugType=None \
+            -o publish/${{ matrix.rid }}
       - name: Copy license files
         if: env.PACKAGE_BUILD == 'true'
         shell: bash

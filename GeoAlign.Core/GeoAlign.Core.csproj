@@ -5,11 +5,17 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+
+        <_GdalRid>$(RuntimeIdentifier)</_GdalRid>
+        <_GdalRid Condition="'$(_GdalRid)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</_GdalRid>
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="MaxRev.Gdal.Core" Version="3.13.3.653"/>
-        <PackageReference Include="MaxRev.Gdal.WindowsRuntime.Minimal" Version="3.13.3.653"/>
+        <PackageReference Include="MaxRev.Gdal.Core" Version="3.13.3.653" />
+        <PackageReference Include="MaxRev.Gdal.WindowsRuntime.Minimal" Version="3.13.3.653" Condition="'$(_GdalRid)' == 'win-x64'" />
+        <PackageReference Include="MaxRev.Gdal.LinuxRuntime.Minimal.x64" Version="3.13.3.653" Condition="'$(_GdalRid)' == 'linux-x64'" />
+        <PackageReference Include="MaxRev.Gdal.MacosRuntime.Minimal.x64" Version="3.13.3.653" Condition="'$(_GdalRid)' == 'osx-x64'" />
+        <PackageReference Include="MaxRev.Gdal.MacosRuntime.Minimal.arm64" Version="3.13.3.653" Condition="'$(_GdalRid)' == 'osx-arm64'" />
     </ItemGroup>
 
 </Project>

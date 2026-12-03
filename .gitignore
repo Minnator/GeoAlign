@@ -13,3 +13,6 @@ ShaderCache/
 *.DotSettings.user
 *.zip
 imgui.ini
+
+publish/
+installer/
