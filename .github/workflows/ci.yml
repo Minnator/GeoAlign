@@ -22,7 +22,7 @@ jobs:
   test:
     name: Build & Test (${{ matrix.rid }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       PACKAGE_BUILD: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[artifacts]')) }}
     strategy:
@@ -53,14 +53,14 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libsqlite3-dev libproj-dev proj-data clang zlib1g-dev
+          sudo apt-get install -y libsqlite3-dev libproj-dev proj-data clang zlib1g-dev gdal-bin
           rm -f GeoAlign.Desktop/native/linux-x64/libproj.so.25
           cp /usr/share/proj/proj.db GeoAlign.Desktop/proj_data/proj.db
       - name: Prepare macOS native dependencies
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          brew install proj
+          brew install proj gdal
           PROJ_PREFIX="$(brew --prefix proj)"
           NATIVE_DIR="GeoAlign.Desktop/native/${{ matrix.rid }}"
           mkdir -p "$NATIVE_DIR"
@@ -68,11 +68,22 @@ jobs:
           cp "$PROJ_PREFIX/share/proj/proj.db" "GeoAlign.Desktop/proj_data/proj.db"
           file "$NATIVE_DIR/libproj.dylib"
           otool -L "$NATIVE_DIR/libproj.dylib"
+      - name: Install GDAL command-line tools (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $prefix = Join-Path $env:RUNNER_TEMP "geoalign-gdal"
+          & "$env:CONDA\Scripts\conda.exe" create --yes --prefix "$prefix" --override-channels -c conda-forge "gdal>=3.8,<4"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "GEOALIGN_GDAL_BIN=$prefix\Library\bin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          # Do not activate Conda in the .NET process. Only the GDAL child process uses its bin/share directories.
       - name: Restore dependencies
         run: dotnet restore -p:PublishAot=false
       - name: Build solution
         run: dotnet build -c Release --no-restore -p:PublishAot=false
       - name: Run all tests
+        env:
+          GEOALIGN_REQUIRE_GDAL: "1"
         run: dotnet test GeoAlign.Tests -c Release --no-build --no-restore --logger "trx;LogFileName=all-tests.trx" --results-directory TestResults
       - name: Regression test - PROJ then SQLite
         run: dotnet test GeoAlign.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~NativeLibraries_ProjThenSqlite"

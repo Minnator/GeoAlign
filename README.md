@@ -38,6 +38,34 @@ The point plot supports zoom, pan, reset, residual-vector exaggeration and separ
 
 Import and alignment are point-oriented, not general GIS topology editing. CSV exports the loaded point records, not arbitrary line/polygon geometry or attributes. Z/M ordinates are preserved where the format supports them, but not transformed. Do not edit spatial input files externally between loading and exporting; reload after such changes. GeoAlign supports ordinary projected 2D CRS and degree-based geographic 2D CRS. It checks declared CRS compatibility and legal geographic bounds, but cannot prove the true CRS of a metadata-free dataset or that a coordinate is in a projection's area of use. Near-antimeridian/geodesic alignment is not supported as a specialized workflow.
 
+## Raster georeferencing (optional GDAL tools)
+
+The Raster / TIFF button opens a separate workspace; existing vector operations
+remain unchanged. Install GDAL 3.8+ command-line tools separately (`gdalinfo`,
+`gdal_translate`, `gdaltransform`, `gdalwarp`). Windows: OSGeo4W shell or a dedicated
+Conda environment; Ubuntu: `sudo apt install gdal-bin`; macOS: `brew install gdal`.
+See https://gdal.org/en/stable/download.html. Set `GEOALIGN_GDAL_BIN` if needed,
+pointing at the GDAL executable directory (Conda on Windows: `Library/bin`). GDAL
+runs in separate processes and is not included in the release packages.
+
+1. Open a source TIFF and a georeferenced reference TIFF. Its CRS is detected.
+2. Select corresponding features by clicking left then right; scroll to zoom and
+   drag to pan. Detailed crops are loaded asynchronously.
+3. Choose affine (at least five active pairs) or polynomial order 2 (at least seven).
+   Calculate; inspect RMSE and residuals in reference CRS units. Disable or delete
+   pairs and recalculate as needed.
+4. Export to a new standalone GeoTIFF. The target CRS defaults to the reference;
+   an alternate EPSG code can reproject during export. For existing georeferenced
+   rasters, choose Reproject raster instead. Pixel resampling uses nearest neighbour.
+5. Check positional accuracy by overlaying the output and reference in a GIS.
+
+Scope: ordinary 2D TIFF/GeoTIFF raster files. The ArcGIS external `.clr` palette
+is supported for reference previews; export of an external-palette source is
+rejected rather than silently dropping the palette. GCP sessions and direct manual
+entry of target map coordinates without a reference raster are not yet supported.
+There is no internal result-map overlay; use GIS for visual acceptance. See
+[RASTER_VALIDATION.md](RASTER_VALIDATION.md) for all limitations and verification.
+
 ## Target platforms
 
 | Operating system | Architecture | Runtime identifier | Publishing |

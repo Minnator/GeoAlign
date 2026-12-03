@@ -64,6 +64,7 @@
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                             <ComboBox ItemsSource="{Binding Languages}" SelectedItem="{Binding Loc.Language, Mode=TwoWay}" Width="100"/>
+                            <Button Content="Raster / TIFF" Click="OnRasterClick"/>
                             <Button Content="{Binding Loc.Help}" Click="OnHelpClick"/>
                         </StackPanel>
                     </Grid>

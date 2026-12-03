@@ -573,6 +573,11 @@ public sealed partial class MainWindow : Window
           : null;
    }
 
+   private async void OnRasterClick(object? sender, RoutedEventArgs e)
+   {
+      await new RasterWorkspace(Vm.IsGerman).ShowDialog(this);
+   }
+
    private async void OnHelpClick(
        object? sender,
        RoutedEventArgs e)
