@@ -1,4 +1,5 @@
-﻿using System.Buffers.Binary;
+using System.Buffers.Binary;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -9,6 +10,27 @@ public static unsafe partial class GeoPackageIo
     private const string SQLITE_LIB = "sqlite3";
     private const int SQLITE_OK = 0;
     private const int SQLITE_ROW = 100;
+    private const int SQLITE_DONE = 101;
+
+    [LibraryImport(SQLITE_LIB, EntryPoint = "sqlite3_open_v2", StringMarshalling = StringMarshalling.Utf8)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private static partial int SqliteOpenV2(string filename, out void* db, int flags, void* vfs);
+
+    [LibraryImport(SQLITE_LIB, EntryPoint = "sqlite3_errmsg")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private static partial byte* SqliteErrmsg(void* db);
+
+    [LibraryImport(SQLITE_LIB, EntryPoint = "sqlite3_backup_init", StringMarshalling = StringMarshalling.Utf8)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private static partial void* SqliteBackupInit(void* destination, string destinationName, void* source, string sourceName);
+
+    [LibraryImport(SQLITE_LIB, EntryPoint = "sqlite3_backup_step")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private static partial int SqliteBackupStep(void* backup, int pages);
+
+    [LibraryImport(SQLITE_LIB, EntryPoint = "sqlite3_backup_finish")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private static partial int SqliteBackupFinish(void* backup);
     
     static GeoPackageIo()
     {
@@ -70,15 +92,19 @@ public static unsafe partial class GeoPackageIo
     public static List<NamedPoint> ReadPointFeatures(string gpkgPath)
     {
         var points = new List<NamedPoint>();
-        if (SqliteOpen(gpkgPath, out var db) != SQLITE_OK)
-            throw new InvalidOperationException("Failed to open GeoPackage.");
+        if (SqliteOpenV2(gpkgPath, out var db, 1, null) != SQLITE_OK)
+        {
+            var error = Failure(db, "Open GeoPackage");
+            if (db != null) SqliteClose(db);
+            throw error;
+        }
 
         try
         {
             var layers = ReadGeometryLayers(db);
             foreach (var (table, col) in layers)
             {
-                var sql = $"SELECT rowid, \"{col}\" FROM \"{table}\" WHERE \"{col}\" IS NOT NULL";
+                var sql = $"SELECT rowid, {Identifier(col)} FROM {Identifier(table)} WHERE {Identifier(col)} IS NOT NULL";
                 if (SqlitePrepare(db, sql, -1, out var stmt, null) != SQLITE_OK)
                     continue;
 
@@ -110,74 +136,189 @@ public static unsafe partial class GeoPackageIo
         return points;
     }
 
-    public static void TransformFile(string inputPath, string outputPath, PointTransformAction transform)
+    // Export only supported standard feature layers. Work on a snapshot and publish it
+    // only after every geometry and its metadata have been updated successfully.
+    public static void TransformFile(string inputPath, string outputPath, PointTransformAction transform,
+        string? sourceCrs = null, string? targetCrs = null, string? dataDir = null)
     {
-        File.Copy(inputPath, outputPath, overwrite: true);
-
-        if (SqliteOpen(outputPath, out var db) != SQLITE_OK)
-            throw new InvalidOperationException("Failed to open output GeoPackage.");
-
+        if ((sourceCrs is null) != (targetCrs is null))
+            throw new ArgumentException("Supply both source and target CRS for reprojection.");
+        outputPath = Path.GetFullPath(outputPath);
+        if (!File.Exists(inputPath)) throw new FileNotFoundException("GeoPackage not found.", inputPath);
+        if (File.Exists(outputPath) || File.Exists(outputPath + "-wal") ||
+            File.Exists(outputPath + "-shm") || File.Exists(outputPath + "-journal"))
+            throw new IOException("Choose a new GeoPackage output filename.");
+        var temporaryPath = Path.Combine(Path.GetDirectoryName(outputPath)!, $".geoalign-{Guid.NewGuid():N}.gpkg");
+        void* source = null;
+        void* db = null;
         try
         {
-            var layers = ReadGeometryLayers(db);
-            SqliteExec(db, "BEGIN TRANSACTION;", null, null, null);
+            Check(SqliteOpenV2(inputPath, out source, 1, null), source, "Open source");
+            Check(SqliteOpen(temporaryPath, out db), db, "Open export");
+            var backup = SqliteBackupInit(db, "main", source, "main");
+            if (backup == null) throw Failure(db, "Create database snapshot");
+            int step;
+            int finish;
+            try { step = SqliteBackupStep(backup, -1); }
+            finally { finish = SqliteBackupFinish(backup); }
+            Check(step, db, "Copy database", SQLITE_DONE);
+            Check(finish, db, "Finish database snapshot");
+            SqliteClose(source);
+            source = null;
 
-            foreach (var (table, col) in layers)
+            var journalMode = Query(db, "PRAGMA journal_mode=DELETE;", 1);
+            if (journalMode.Count != 1 || !journalMode[0][0].Equals("delete", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Could not disable WAL for the exported snapshot.");
+            Execute(db, "PRAGMA foreign_keys=ON;");
+            Execute(db, "BEGIN IMMEDIATE;");
+            try
             {
-                var rows = new List<(long RowId, byte[] Blob)>();
-                var selectSql = $"SELECT rowid, \"{col}\" FROM \"{table}\" WHERE \"{col}\" IS NOT NULL";
-
-                if (SqlitePrepare(db, selectSql, -1, out var selectStmt, null) == SQLITE_OK)
-                {
-                    try
-                    {
-                        while (SqliteStep(selectStmt) == SQLITE_ROW)
-                        {
-                            var rowId = SqliteColumnInt64(selectStmt, 0);
-                            var blobPtr = SqliteColumnBlob(selectStmt, 1);
-                            var blobLen = SqliteColumnBytes(selectStmt, 1);
-                            if (blobPtr == null || blobLen < 8) continue;
-
-                            var copy = new ReadOnlySpan<byte>(blobPtr, blobLen).ToArray();
-                            TransformGpkgBlob(copy, transform);
-                            rows.Add((rowId, copy));
-                        }
-                    }
-                    finally
-                    {
-                        SqliteFinalize(selectStmt);
-                    }
-                }
-
-                var updateSql = $"UPDATE \"{table}\" SET \"{col}\" = ?1 WHERE rowid = ?2";
-                if (SqlitePrepare(db, updateSql, -1, out var updateStmt, null) == SQLITE_OK)
-                {
-                    try
-                    {
-                        foreach (var (rowId, blob) in rows)
-                        {
-                            fixed (byte* ptr = blob)
-                            {
-                                SqliteBindBlob(updateStmt, 1, ptr, blob.Length, null);
-                                SqliteBindInt64(updateStmt, 2, rowId);
-                                SqliteStep(updateStmt);
-                                SqliteReset(updateStmt);
-                            }
-                        }
-                    }
-                    finally
-                    {
-                        SqliteFinalize(updateStmt);
-                    }
-                }
+                TransformFeatureLayer(db, transform, sourceCrs, targetCrs, dataDir);
+                if (Query(db, "PRAGMA foreign_key_check;", 4).Count != 0)
+                    throw new InvalidDataException("GeoPackage contains inconsistent foreign keys.");
+                Execute(db, "COMMIT;");
             }
-
-            SqliteExec(db, "COMMIT;", null, null, null);
+            catch
+            {
+                SqliteExec(db, "ROLLBACK;", null, null, null);
+                throw;
+            }
+            Check(SqliteClose(db), db, "Close output");
+            db = null;
+            File.Move(temporaryPath, outputPath);
         }
         finally
         {
-            SqliteClose(db);
+            if (source != null) SqliteClose(source);
+            if (db != null) SqliteClose(db);
+            foreach (var suffix in new[] { "", "-journal", "-wal", "-shm" })
+                File.Delete(temporaryPath + suffix);
         }
+    }
+
+    private static void TransformFeatureLayer(void* db, PointTransformAction transform,
+        string? sourceCrs, string? targetCrs, string? dataDir)
+    {
+        var layers = Query(db, "SELECT table_name,column_name,srs_id FROM gpkg_geometry_columns;", 3);
+        if (layers.Count != 1)
+            throw new NotSupportedException("GeoPackage export currently requires exactly one feature layer.");
+        var table = layers[0][0];
+        var col = layers[0][1];
+        var sourceId = int.Parse(layers[0][2], CultureInfo.InvariantCulture);
+        var tableSql = Identifier(table);
+        var colSql = Identifier(col);
+        var tableValue = Literal(table);
+        if (Query(db, $"SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name={tableValue} COLLATE NOCASE;", 1).Count != 0)
+            throw new NotSupportedException("GeoPackage feature layers with triggers or spatial indexes are not supported for export yet.");
+        if (Query(db, "SELECT name FROM sqlite_master WHERE type='table' AND name='gpkg_extensions';", 1).Count != 0 &&
+            Query(db, $"SELECT extension_name FROM gpkg_extensions WHERE table_name={tableValue} COLLATE NOCASE;", 1).Count != 0)
+            throw new NotSupportedException("GeoPackage feature layer extensions are not supported for export yet.");
+        var contents = Query(db, $"SELECT srs_id FROM gpkg_contents WHERE table_name={tableValue} AND data_type='features';", 1);
+        if (contents.Count != 1 || contents[0][0] != sourceId.ToString(CultureInfo.InvariantCulture))
+            throw new InvalidDataException("GeoPackage feature CRS metadata is inconsistent.");
+        var hasWkt2 = Query(db, "PRAGMA table_info(gpkg_spatial_ref_sys);", 6)
+            .Any(r => r[1].Equals("definition_12_063", StringComparison.OrdinalIgnoreCase));
+        var definitionSql = hasWkt2 ? "COALESCE(NULLIF(definition_12_063,'undefined'),definition)" : "definition";
+        var definitions = Query(db, $"SELECT {definitionSql} FROM gpkg_spatial_ref_sys WHERE srs_id={sourceId};", 1);
+        if (definitions.Count != 1)
+            throw new InvalidDataException("GeoPackage source CRS definition is missing.");
+        var targetId = sourceId;
+        if (targetCrs != null)
+        {
+            if (!CrsMetadata.AreEquivalent(definitions[0][0], sourceCrs!, dataDir))
+                throw new InvalidDataException("Selected source CRS does not match the GeoPackage CRS.");
+            targetId = EnsureTargetCrs(db, targetCrs, dataDir, hasWkt2, definitionSql);
+        }
+
+        var rows = new List<(long RowId, byte[] Blob)>();
+        double minX = double.PositiveInfinity, minY = double.PositiveInfinity;
+        double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
+        Check(SqlitePrepare(db, $"SELECT rowid, {colSql} FROM {tableSql} WHERE {colSql} IS NOT NULL;", -1, out var select, null), db, "Read geometries");
+        try
+        {
+            int rc;
+            while ((rc = SqliteStep(select)) == SQLITE_ROW)
+            {
+                var ptr = SqliteColumnBlob(select, 1);
+                var length = SqliteColumnBytes(select, 1);
+                if (ptr == null || length < 8) throw new InvalidDataException("Invalid GeoPackage geometry.");
+                var blob = new ReadOnlySpan<byte>(ptr, length).ToArray();
+                TransformGpkgBlob(blob, transform, sourceId, targetId, ref minX, ref minY, ref maxX, ref maxY);
+                rows.Add((SqliteColumnInt64(select, 0), blob));
+            }
+            Check(rc, db, "Read geometries", SQLITE_DONE);
+        }
+        finally { SqliteFinalize(select); }
+
+        Check(SqlitePrepare(db, $"UPDATE {tableSql} SET {colSql}=?1 WHERE rowid=?2;", -1, out var update, null), db, "Prepare geometry update");
+        try
+        {
+            foreach (var (rowId, blob) in rows)
+            {
+                fixed (byte* ptr = blob)
+                {
+                    // SQLITE_TRANSIENT makes SQLite copy the pinned buffer.
+                    Check(SqliteBindBlob(update, 1, ptr, blob.Length, (void*)(nint)(-1)), db, "Bind geometry");
+                    Check(SqliteBindInt64(update, 2, rowId), db, "Bind row ID");
+                    Check(SqliteStep(update), db, "Update geometry", SQLITE_DONE);
+                    Check(SqliteReset(update), db, "Reset geometry update");
+                }
+            }
+        }
+        finally { SqliteFinalize(update); }
+
+        Execute(db, $"UPDATE gpkg_geometry_columns SET srs_id={targetId} WHERE table_name={tableValue};");
+        Execute(db, $"UPDATE gpkg_contents SET srs_id={targetId}, min_x={NumberOrNull(minX)}, min_y={NumberOrNull(minY)}, max_x={NumberOrNull(maxX)}, max_y={NumberOrNull(maxY)}, last_change=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE table_name={tableValue};");
+    }
+
+    private static int EnsureTargetCrs(void* db, string target, string? dataDir, bool hasWkt2, string definitionSql)
+    {
+        if (!target.StartsWith("EPSG:", StringComparison.OrdinalIgnoreCase) ||
+            !int.TryParse(target.AsSpan(5), NumberStyles.None, CultureInfo.InvariantCulture, out var code) || code <= 0)
+            throw new NotSupportedException("GeoPackage export currently requires an EPSG target CRS.");
+        var matches = Query(db, $"SELECT srs_id,{definitionSql} FROM gpkg_spatial_ref_sys WHERE upper(organization)='EPSG' AND organization_coordsys_id={code};", 2);
+        if (matches.Count > 1) throw new InvalidDataException("Ambiguous target CRS in GeoPackage.");
+        if (matches.Count == 1)
+        {
+            if (!CrsMetadata.AreEquivalent(matches[0][1], target, dataDir))
+                throw new InvalidDataException("Existing target CRS definition does not match its EPSG code.");
+            return int.Parse(matches[0][0], CultureInfo.InvariantCulture);
+        }
+        if (Query(db, $"SELECT srs_id FROM gpkg_spatial_ref_sys WHERE srs_id={code};", 1).Count != 0)
+            throw new NotSupportedException("Target EPSG code conflicts with an existing local GeoPackage SRS ID.");
+        var wkt = CrsMetadata.GetOgcWkt(target, dataDir);
+        var wktColumn = hasWkt2 ? ",definition_12_063" : "";
+        var wktValue = hasWkt2 ? "," + Literal(CrsMetadata.GetWkt2(target, dataDir)) : "";
+        Execute(db, $"INSERT INTO gpkg_spatial_ref_sys (srs_name,srs_id,organization,organization_coordsys_id,definition{wktColumn}) VALUES ({Literal(target)},{code},'EPSG',{code},{Literal(wkt)}{wktValue});");
+        return code;
+    }
+
+    private static string NumberOrNull(double value) => double.IsFinite(value) ? value.ToString("R", CultureInfo.InvariantCulture) : "NULL";
+    private static string Literal(string value) => "'" + value.Replace("'", "''") + "'";
+    private static string Identifier(string value) => "\"" + value.Replace("\"", "\"\"") + "\"";
+    private static Exception Failure(void* db, string operation) => new InvalidOperationException($"{operation}: {(db == null ? "SQLite error" : ReadUtf8String(SqliteErrmsg(db)))}");
+    private static void Check(int result, void* db, string operation, int expected = SQLITE_OK)
+    {
+        if (result != expected) throw Failure(db, operation + $" (SQLite {result})");
+    }
+    private static void Execute(void* db, string sql) => Check(SqliteExec(db, sql, null, null, null), db, "Execute SQL");
+    private static List<string[]> Query(void* db, string sql, int columns)
+    {
+        Check(SqlitePrepare(db, sql, -1, out var stmt, null), db, "Prepare SQL");
+        try
+        {
+            var result = new List<string[]>();
+            int rc;
+            while ((rc = SqliteStep(stmt)) == SQLITE_ROW)
+            {
+                var row = new string[columns];
+                for (var i = 0; i < columns; i++) row[i] = ReadUtf8String(SqliteColumnText(stmt, i));
+                result.Add(row);
+            }
+            Check(rc, db, "Read SQL results", SQLITE_DONE);
+            return result;
+        }
+        finally { SqliteFinalize(stmt); }
     }
 
     private static List<(string Table, string Column)> ReadGeometryLayers(void* db)
@@ -239,50 +380,62 @@ public static unsafe partial class GeoPackageIo
 
         var x = le ? BinaryPrimitives.ReadDoubleLittleEndian(wkb[5..13]) : BinaryPrimitives.ReadDoubleBigEndian(wkb[5..13]);
         var y = le ? BinaryPrimitives.ReadDoubleLittleEndian(wkb[13..21]) : BinaryPrimitives.ReadDoubleBigEndian(wkb[13..21]);
+        if (!double.IsFinite(x) || !double.IsFinite(y)) return false;
         pt = new Point2D(x, y);
         return true;
     }
 
-    private static void TransformGpkgBlob(Span<byte> blob, PointTransformAction transform)
+    private static void TransformGpkgBlob(Span<byte> blob, PointTransformAction transform,
+        int sourceId, int targetId, ref double layerMinX, ref double layerMinY, ref double layerMaxX, ref double layerMaxY)
     {
-        if (blob.Length < 8 || blob[0] != (byte)'G' || blob[1] != (byte)'P')
-            return;
-
+        if (blob.Length < 8 || blob[0] != (byte)'G' || blob[1] != (byte)'P' || blob[2] != 0 ||
+            (blob[3] & 0xE0) != 0 || ((blob[3] >> 1) & 7) > 4)
+            throw new InvalidDataException("Unsupported GeoPackage geometry header.");
         var offset = GetGpkgHeaderLength(blob, out var headerLe, out var envBytes);
-        if (offset >= blob.Length) return;
+        if (offset >= blob.Length) throw new InvalidDataException("Truncated GeoPackage geometry.");
+        var currentId = headerLe ? BinaryPrimitives.ReadInt32LittleEndian(blob[4..8]) : BinaryPrimitives.ReadInt32BigEndian(blob[4..8]);
+        if (currentId != sourceId) throw new InvalidDataException("Geometry SRS ID does not match its layer.");
+        if (headerLe) BinaryPrimitives.WriteInt32LittleEndian(blob[4..8], targetId);
+        else BinaryPrimitives.WriteInt32BigEndian(blob[4..8], targetId);
 
         double minX = double.PositiveInfinity, minY = double.PositiveInfinity;
         double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
-
         TransformWkb(blob, ref offset, transform, ref minX, ref minY, ref maxX, ref maxY);
-
-        if (envBytes >= 32 && !double.IsInfinity(minX))
+        if (offset != blob.Length) throw new InvalidDataException("Unexpected trailing geometry bytes.");
+        if ((blob[3] & 0x10) != 0 && double.IsFinite(minX))
+            throw new InvalidDataException("Geometry marked empty contains coordinates.");
+        if (envBytes >= 32 && double.IsFinite(minX))
         {
             var env = blob.Slice(8, 32);
-            if (headerLe)
-            {
-                BinaryPrimitives.WriteDoubleLittleEndian(env[..8], minX);
-                BinaryPrimitives.WriteDoubleLittleEndian(env.Slice(8, 8), maxX);
-                BinaryPrimitives.WriteDoubleLittleEndian(env.Slice(16, 8), minY);
-                BinaryPrimitives.WriteDoubleLittleEndian(env.Slice(24, 8), maxY);
-            }
-            else
-            {
-                BinaryPrimitives.WriteDoubleBigEndian(env[..8], minX);
-                BinaryPrimitives.WriteDoubleBigEndian(env.Slice(8, 8), maxX);
-                BinaryPrimitives.WriteDoubleBigEndian(env.Slice(16, 8), minY);
-                BinaryPrimitives.WriteDoubleBigEndian(env.Slice(24, 8), maxY);
-            }
+            WriteDouble(env[..8], minX, headerLe);
+            WriteDouble(env.Slice(8, 8), maxX, headerLe);
+            WriteDouble(env.Slice(16, 8), minY, headerLe);
+            WriteDouble(env.Slice(24, 8), maxY, headerLe);
         }
+        if (double.IsFinite(minX))
+        {
+            layerMinX = Math.Min(layerMinX, minX);
+            layerMinY = Math.Min(layerMinY, minY);
+            layerMaxX = Math.Max(layerMaxX, maxX);
+            layerMaxY = Math.Max(layerMaxY, maxY);
+        }
+    }
+
+    private static void WriteDouble(Span<byte> bytes, double value, bool littleEndian)
+    {
+        if (littleEndian) BinaryPrimitives.WriteDoubleLittleEndian(bytes, value);
+        else BinaryPrimitives.WriteDoubleBigEndian(bytes, value);
     }
 
     private static void TransformWkb(
         Span<byte> buf,
         ref int offset,
         PointTransformAction transform,
-        ref double minX, ref double minY, ref double maxX, ref double maxY)
+        ref double minX, ref double minY, ref double maxX, ref double maxY, int depth = 0)
     {
-        if (offset + 5 > buf.Length) return;
+        if (depth > 64) throw new InvalidDataException("WKB nesting is too deep.");
+        if (offset < 0 || buf.Length - offset < 5 || buf[offset] > 1)
+            throw new InvalidDataException("Invalid WKB header.");
 
         var le = buf[offset++] == 1;
         var rawType = le ? BinaryPrimitives.ReadUInt32LittleEndian(buf.Slice(offset, 4)) : BinaryPrimitives.ReadUInt32BigEndian(buf.Slice(offset, 4));
@@ -290,12 +443,13 @@ public static unsafe partial class GeoPackageIo
 
         var baseType = rawType % 1000;
         var dimCode = rawType / 1000;
+        if (dimCode > 3) throw new NotSupportedException("Unsupported WKB dimensionality.");
         var pointBytes = dimCode switch { 1 or 2 => 24, 3 => 32, _ => 16 };
 
         switch (baseType)
         {
             case 1: // Point
-                TransformPointSequence(buf, ref offset, 1, pointBytes, le, transform, ref minX, ref minY, ref maxX, ref maxY);
+                TransformPointSequence(buf, ref offset, 1, pointBytes, le, transform, ref minX, ref minY, ref maxX, ref maxY, allowEmptyPoint: true);
                 break;
 
             case 2: // LineString
@@ -320,61 +474,69 @@ public static unsafe partial class GeoPackageIo
             {
                 var numGeoms = ReadInt(buf, ref offset, le);
                 for (var g = 0; g < numGeoms; g++)
-                    TransformWkb(buf, ref offset, transform, ref minX, ref minY, ref maxX, ref maxY);
+                    TransformWkb(buf, ref offset, transform, ref minX, ref minY, ref maxX, ref maxY, depth + 1);
                 break;
             }
+            default:
+                throw new NotSupportedException($"Unsupported WKB geometry type {baseType}.");
         }
     }
 
     private static void TransformPointSequence(
-        Span<byte> buf,
-        ref int offset,
-        int count,
-        int pointBytes,
-        bool le,
+        Span<byte> buf, ref int offset, int count, int pointBytes, bool le,
         PointTransformAction transform,
-        ref double minX, ref double minY, ref double maxX, ref double maxY)
+        ref double minX, ref double minY, ref double maxX, ref double maxY,
+        bool allowEmptyPoint = false)
     {
-        if (le && pointBytes == 16 && offset + (count * 16) <= buf.Length)
+        if (count < 0 || count > (buf.Length - offset) / pointBytes)
+            throw new InvalidDataException("Truncated WKB coordinate sequence.");
+        if (count == 0) return;
+        if (!allowEmptyPoint && le && BitConverter.IsLittleEndian && pointBytes == 16)
         {
-            var pts = MemoryMarshal.Cast<byte, Point2D>(buf.Slice(offset, count * 16));
-            transform(pts);
-            foreach (var p in pts)
+            var points = MemoryMarshal.Cast<byte, Point2D>(buf.Slice(offset, count * 16));
+            foreach (var p in points)
+                if (!double.IsFinite(p.X) || !double.IsFinite(p.Y))
+                    throw new InvalidDataException("Invalid WKB coordinates.");
+            transform(points);
+            foreach (var p in points)
+            {
+                if (!double.IsFinite(p.X) || !double.IsFinite(p.Y))
+                    throw new InvalidDataException("Transformation produced invalid coordinates.");
                 UpdateBounds(p, ref minX, ref minY, ref maxX, ref maxY);
-
+            }
             offset += count * 16;
             return;
         }
-
-        for (var i = 0; i < count && offset + pointBytes <= buf.Length; i++)
+        Span<Point2D> point = stackalloc Point2D[1];
+        for (var i = 0; i < count; i++)
         {
             var slice = buf.Slice(offset, 16);
             var x = le ? BinaryPrimitives.ReadDoubleLittleEndian(slice[..8]) : BinaryPrimitives.ReadDoubleBigEndian(slice[..8]);
-            var y = le ? BinaryPrimitives.ReadDoubleLittleEndian(slice.Slice(8, 8)) : BinaryPrimitives.ReadDoubleBigEndian(slice.Slice(8, 8));
-
-            Span<Point2D> pt = [new(x, y)];
-            transform(pt);
-            UpdateBounds(pt[0], ref minX, ref minY, ref maxX, ref maxY);
-
-            if (le)
+            var y = le ? BinaryPrimitives.ReadDoubleLittleEndian(slice[8..]) : BinaryPrimitives.ReadDoubleBigEndian(slice[8..]);
+            if (allowEmptyPoint && double.IsNaN(x) && double.IsNaN(y))
             {
-                BinaryPrimitives.WriteDoubleLittleEndian(slice[..8], pt[0].X);
-                BinaryPrimitives.WriteDoubleLittleEndian(slice.Slice(8, 8), pt[0].Y);
+                offset += pointBytes;
+                continue;
             }
-            else
-            {
-                BinaryPrimitives.WriteDoubleBigEndian(slice[..8], pt[0].X);
-                BinaryPrimitives.WriteDoubleBigEndian(slice.Slice(8, 8), pt[0].Y);
-            }
-
+            if (!double.IsFinite(x) || !double.IsFinite(y))
+                throw new InvalidDataException("Invalid WKB coordinates.");
+            point[0] = new Point2D(x, y);
+            transform(point);
+            if (!double.IsFinite(point[0].X) || !double.IsFinite(point[0].Y))
+                throw new InvalidDataException("Transformation produced invalid coordinates.");
+            UpdateBounds(point[0], ref minX, ref minY, ref maxX, ref maxY);
+            WriteDouble(slice[..8], point[0].X, le);
+            WriteDouble(slice[8..], point[0].Y, le);
             offset += pointBytes;
         }
     }
 
     private static int ReadInt(ReadOnlySpan<byte> buf, ref int offset, bool le)
     {
+        if (offset < 0 || buf.Length - offset < 4) throw new InvalidDataException("Truncated WKB count.");
         var val = le ? BinaryPrimitives.ReadInt32LittleEndian(buf.Slice(offset, 4)) : BinaryPrimitives.ReadInt32BigEndian(buf.Slice(offset, 4));
         offset += 4;
+        if (val < 0 || val > buf.Length - offset) throw new InvalidDataException("Invalid WKB count.");
         return val;
     }
 

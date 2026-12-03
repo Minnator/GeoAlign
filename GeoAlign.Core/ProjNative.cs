@@ -63,6 +63,13 @@ internal static unsafe partial class ProjNative
 
    // PJ_WKT_TYPE.PJ_WKT1_ESRI in proj.h.
    internal const int PJ_WKT1_ESRI = 5;
+   internal const int PJ_WKT1_GDAL = 4;
+   internal const int PJ_WKT2_2019 = 2;
+   internal const int PJ_COMP_EQUIVALENT_EXCEPT_AXIS_ORDER_GEOGCRS = 2;
+
+   [LibraryImport(LIB_NAME, EntryPoint = "proj_is_equivalent_to")]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   public static partial int IsEquivalentTo(void* first, void* second, int criterion);
 
    [LibraryImport(LIB_NAME, EntryPoint = "proj_create", StringMarshalling = StringMarshalling.Utf8)]
    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]

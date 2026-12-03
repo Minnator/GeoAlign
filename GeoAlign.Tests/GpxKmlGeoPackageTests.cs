@@ -1,4 +1,4 @@
-﻿#region
+#region
 
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
@@ -94,8 +94,8 @@ public sealed unsafe partial class GpxKmlGeoPackageTests
    [Test]
    public void GeoPackage_ReadsAndTransformsPointWkb()
    {
-      var inputPath = Path.ChangeExtension(Path.GetTempFileName(), ".gpkg");
-      var outputPath = Path.ChangeExtension(Path.GetTempFileName(), ".gpkg");
+      var inputPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.gpkg");
+      var outputPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.gpkg");
       try
       {
          CreateTestGeoPackage(inputPath, 100.0, 200.0);
@@ -191,6 +191,7 @@ public sealed unsafe partial class GpxKmlGeoPackageTests
    [LibraryImport("sqlite3", EntryPoint = "sqlite3_exec", StringMarshalling = StringMarshalling.Utf8)]
    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
    private static partial int SqliteExec(void* db, string sql, void* cb, void* arg, void** errMsg);
+
    private static void CreateTestGeoPackage(string path, double x, double y)
    {
       // 8-byte GPKG header + 21-byte WKB Point
@@ -200,7 +201,8 @@ public sealed unsafe partial class GpxKmlGeoPackageTests
       blob[2] = 0;
       blob[3] = 1;
 
-      BinaryPrimitives.WriteInt32LittleEndian(blob[4..8], 4326);
+      // Undefined Cartesian CRS: these synthetic coordinates are not WGS84.
+      BinaryPrimitives.WriteInt32LittleEndian(blob[4..8], -1);
 
       blob[8] = 1;
 
@@ -218,10 +220,36 @@ public sealed unsafe partial class GpxKmlGeoPackageTests
             "Failed to open SQLite test database.");
 
          ExecuteSqlChecked(db,
-            "CREATE TABLE gpkg_geometry_columns (table_name TEXT, column_name TEXT);");
+            """
+            CREATE TABLE gpkg_spatial_ref_sys (
+                srs_id INTEGER PRIMARY KEY,
+                definition TEXT NOT NULL
+            );
 
-         ExecuteSqlChecked(db,
-            "INSERT INTO gpkg_geometry_columns VALUES ('points', 'geom');");
+            INSERT INTO gpkg_spatial_ref_sys VALUES (-1, 'undefined');
+
+            CREATE TABLE gpkg_contents (
+                table_name TEXT PRIMARY KEY,
+                data_type TEXT,
+                srs_id INTEGER,
+                min_x REAL,
+                min_y REAL,
+                max_x REAL,
+                max_y REAL,
+                last_change TEXT
+            );
+
+            INSERT INTO gpkg_contents (table_name, data_type, srs_id)
+            VALUES ('points', 'features', -1);
+
+            CREATE TABLE gpkg_geometry_columns (
+                table_name TEXT,
+                column_name TEXT,
+                srs_id INTEGER
+            );
+
+            INSERT INTO gpkg_geometry_columns VALUES ('points', 'geom', -1);
+            """);
 
          ExecuteSqlChecked(db,
             "CREATE TABLE points (geom BLOB);");
