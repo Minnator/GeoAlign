@@ -1,0 +1,31 @@
+<Project>
+
+  <!-- Determine the target platform -->
+  <PropertyGroup>
+    <NativeRuntimeIdentifier>$(RuntimeIdentifier)</NativeRuntimeIdentifier>
+
+    <NativeRuntimeIdentifier Condition="'$(NativeRuntimeIdentifier)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</NativeRuntimeIdentifier>
+
+    <NativeLibrariesRoot>$(MSBuildThisFileDirectory)GeoAlign.Desktop/native/</NativeLibrariesRoot>
+    <ProjDataRoot>$(MSBuildThisFileDirectory)GeoAlign.Desktop/proj_data/</ProjDataRoot>
+  </PropertyGroup>
+
+  <!-- Platform-specific native libraries -->
+  <ItemGroup>
+    <Content Include="$(NativeLibrariesRoot)$(NativeRuntimeIdentifier)/*">
+      <Link>%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+
+  <!-- PROJ database and additional resources -->
+  <ItemGroup>
+    <Content Include="$(ProjDataRoot)**/*">
+      <Link>proj_data/%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+  </ItemGroup>
+
+</Project>

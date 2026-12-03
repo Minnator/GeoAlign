@@ -1,6 +1,5 @@
-﻿#region
+#region
 
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -17,25 +16,7 @@ internal static unsafe partial class ProjNative
 
    static ProjNative()
    {
-      NativeLibrary.SetDllImportResolver(typeof(ProjNative).Assembly, ResolveLibrary);
-   }
-
-   private static nint ResolveLibrary(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
-   {
-      if (libraryName != LIB_NAME)
-         return nint.Zero;
-
-      ReadOnlySpan<string> candidates = OperatingSystem.IsWindows()
-                                           ? ["proj.dll", "proj_9.dll"]
-                                           : OperatingSystem.IsMacOS()
-                                              ? ["libproj.dylib", "libproj.25.dylib"]
-                                              : ["libproj.so", "libproj.so.25"];
-
-      foreach (var candidate in candidates)
-         if (NativeLibrary.TryLoad(candidate, assembly, searchPath, out var handle))
-            return handle;
-
-      return nint.Zero;
+      NativeLibraryResolver.EnsureRegistered();
    }
 
    [LibraryImport(LIB_NAME, EntryPoint = "proj_context_create")]
@@ -79,4 +60,87 @@ internal static unsafe partial class ProjNative
       double* t,
       nuint st,
       nuint nt);
+
+   // PJ_WKT_TYPE.PJ_WKT1_ESRI in proj.h.
+   internal const int PJ_WKT1_ESRI = 5;
+   internal const int PJ_WKT1_GDAL = 4;
+   internal const int PJ_WKT2_2019 = 2;
+   internal const int PJ_COMP_EQUIVALENT_EXCEPT_AXIS_ORDER_GEOGCRS = 2;
+
+   [LibraryImport(LIB_NAME, EntryPoint = "proj_is_equivalent_to")]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   public static partial int IsEquivalentTo(void* first, void* second, int criterion);
+
+   [LibraryImport(LIB_NAME, EntryPoint = "proj_create", StringMarshalling = StringMarshalling.Utf8)]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   public static partial void* Create(void* ctx, string definition);
+
+   [LibraryImport(LIB_NAME, EntryPoint = "proj_is_crs")]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   public static partial int IsCrs(void* obj);
+
+   [LibraryImport(LIB_NAME, EntryPoint = "proj_as_wkt")]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   public static partial byte* AsWkt(void* ctx, void* obj, int type, byte** options);
+
+   [LibraryImport(LIB_NAME, EntryPoint = "proj_identify", StringMarshalling = StringMarshalling.Utf8)]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   public static partial void* Identify(void* ctx,
+                                        void* obj,
+                                        string authority,
+                                        byte** options,
+                                        int** confidence);
+
+   [LibraryImport(LIB_NAME, EntryPoint = "proj_list_get_count")]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   public static partial int ListGetCount(void* list);
+
+   [LibraryImport(LIB_NAME, EntryPoint = "proj_list_get")]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   public static partial void* ListGet(void* ctx, void* list, int index);
+
+   [LibraryImport(LIB_NAME, EntryPoint = "proj_list_destroy")]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   public static partial void ListDestroy(void* list);
+
+   [LibraryImport(LIB_NAME, EntryPoint = "proj_int_list_destroy")]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   public static partial void IntListDestroy(int* list);
+
+   [LibraryImport(LIB_NAME, EntryPoint = "proj_get_id_code")]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   public static partial byte* GetIdCode(void* obj, int index);
+
+   [LibraryImport(LIB_NAME, EntryPoint = "proj_get_type")]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   public static partial int GetObjectType(void* obj);
+
+   [LibraryImport(LIB_NAME, EntryPoint = "proj_crs_get_coordinate_system")]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   public static partial void* GetCoordinateSystem(void* ctx, void* crs);
+
+   [LibraryImport(LIB_NAME, EntryPoint = "proj_cs_get_axis_count")]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   public static partial int GetAxisCount(void* ctx, void* cs);
+
+   [LibraryImport(LIB_NAME, EntryPoint = "proj_cs_get_axis_info")]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   public static partial int GetAxisInfo(void* ctx,
+                                         void* cs,
+                                         int index,
+                                         byte** name,
+                                         byte** abbreviation,
+                                         byte** direction,
+                                         double* factor,
+                                         byte** unitName,
+                                         byte** unitAuthority,
+                                         byte** unitCode);
+
+   [LibraryImport(LIB_NAME, EntryPoint = "proj_errno_reset")]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   public static partial int ResetError(void* obj);
+
+   [LibraryImport(LIB_NAME, EntryPoint = "proj_errno")]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   public static partial int GetError(void* obj);
 }

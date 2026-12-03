@@ -1,9 +1,8 @@
-﻿#region
+#region
 
-using System.Buffers;
 using System.Globalization;
-using System.Text;
 using System.Xml;
+using System.Xml.Linq;
 using GeoAlign.Core;
 
 #endregion
@@ -14,36 +13,15 @@ public static class GpxKmlIo
 {
    public static List<NamedPoint> ReadGpxPoints(string path)
    {
+      var root = LoadRoot(path, "gpx");
       var points = new List<NamedPoint>();
-      using var reader = XmlReader.Create(path);
       var index = 1;
-
-      while (reader.Read())
+      foreach (var element in GpxPoints(root))
       {
-         if (reader.NodeType != XmlNodeType.Element || reader.LocalName is not ("wpt" or "trkpt" or "rtept"))
-            continue;
-
-         var latStr = reader.GetAttribute("lat");
-         var lonStr = reader.GetAttribute("lon");
-         if (!double.TryParse(lonStr, CultureInfo.InvariantCulture, out var x) ||
-             !double.TryParse(latStr, CultureInfo.InvariantCulture, out var y))
-            continue;
-
-         var name = $"GPX_{index++}";
-         if (!reader.IsEmptyElement)
-         {
-            using var sub = reader.ReadSubtree();
-            while (sub.Read())
-               if (sub.NodeType == XmlNodeType.Element && sub.LocalName == "name")
-               {
-                  var val = sub.ReadElementContentAsString().Trim();
-                  if (val.Length > 0)
-                     name = val;
-                  break;
-               }
-         }
-
-         points.Add(new(name, new(x, y)));
+         var point = ReadGpxPoint(element);
+         var fallback = $"GPX_{index++}";
+         var name = element.Element(root.Name.Namespace + "name")?.Value.Trim();
+         points.Add(new(string.IsNullOrEmpty(name) ? fallback : name, point));
       }
 
       return points;
@@ -51,187 +29,143 @@ public static class GpxKmlIo
 
    public static void TransformGpxFile(string inputPath, string outputPath, PointTransformAction transform)
    {
-      using var reader = XmlReader.Create(inputPath);
-      using var writer = XmlWriter.Create(outputPath, new() { Indent = true });
+      var root = LoadRoot(inputPath, "gpx");
+      var ns = root.Name.Namespace;
+      foreach (var element in GpxPoints(root))
+      {
+         var source = ReadGpxPoint(element);
+         var point = GeographicExport.Transform(source.X, source.Y, transform, true);
+         var lon = point.X.ToString("F8", CultureInfo.InvariantCulture);
+         // GPX 1.1 uses [-180, 180). Rounding must not write +180.
+         if (lon == "180.00000000")
+            lon = "-180.00000000";
+         element.SetAttributeValue("lon", lon);
+         element.SetAttributeValue("lat", point.Y.ToString("F8", CultureInfo.InvariantCulture));
+      }
 
-      while (reader.Read())
-         switch (reader.NodeType)
-         {
-            case XmlNodeType.Element:
-               writer.WriteStartElement(reader.Prefix, reader.LocalName, reader.NamespaceURI);
-               var isEmpty = reader.IsEmptyElement;
-
-               if (reader.LocalName is "wpt" or "trkpt" or "rtept" &&
-                   double.TryParse(reader.GetAttribute("lon"), CultureInfo.InvariantCulture, out var x) &&
-                   double.TryParse(reader.GetAttribute("lat"), CultureInfo.InvariantCulture, out var y))
-               {
-                  Span<Point2D> pt = [new(x, y)];
-                  transform(pt);
-
-                  for (var i = 0; i < reader.AttributeCount; i++)
-                  {
-                     reader.MoveToAttribute(i);
-                     var val = reader.LocalName switch
-                     {
-                        "lon" => pt[0].X.ToString("F8", CultureInfo.InvariantCulture),
-                        "lat" => pt[0].Y.ToString("F8", CultureInfo.InvariantCulture),
-                        _ => reader.Value,
-                     };
-                     writer.WriteAttributeString(reader.Prefix, reader.LocalName, reader.NamespaceURI, val);
-                  }
-
-                  reader.MoveToElement();
-               }
-               else
-                  writer.WriteAttributes(reader, true);
-
-               if (isEmpty)
-                  writer.WriteEndElement();
-               break;
-
-            case XmlNodeType.Text:
-               writer.WriteString(reader.Value);
-               break;
-            case XmlNodeType.CDATA:
-               writer.WriteCData(reader.Value);
-               break;
-            case XmlNodeType.EndElement:
-               writer.WriteFullEndElement();
-               break;
-         }
+      // Both GPX 1.0 and 1.1 use optional bounds. Remove old values.
+      root.Elements(ns + "bounds").Remove();
+      root.Elements(ns + "metadata").Elements(ns + "bounds").Remove();
+      GeographicExport.WriteAtomically(inputPath, outputPath, temp => root.Document!.Save(temp));
    }
 
    public static List<NamedPoint> ReadKmlPoints(string path)
    {
+      var root = LoadRoot(path, "kml");
+      var ns = root.Name.Namespace;
       var points = new List<NamedPoint>();
-      using var reader = XmlReader.Create(path);
       var index = 1;
-      string? currentName = null;
-
-      while (reader.Read())
+      foreach (var element in KmlCoordinates(root))
       {
-         if (reader.NodeType != XmlNodeType.Element)
+         var tuples = SplitTuples(element.Value);
+         if (tuples.Length == 0)
             continue;
 
-         if (reader.LocalName == "Placemark")
-            currentName = null;
-         else if (reader.LocalName == "name")
-            currentName = reader.ReadElementContentAsString().Trim();
-         else if (reader.LocalName == "coordinates")
-         {
-            var content = reader.ReadElementContentAsString();
-            var span = content.AsSpan().Trim();
-            var end = span.IndexOfAny(Whitespace);
-            var firstTuple = end < 0 ? span : span[..end];
-
-            if (TryParseKmlTuple(firstTuple, out var x, out var y, out _))
-               points.Add(new(string.IsNullOrEmpty(currentName) ? $"KML_{index++}" : currentName, new(x, y)));
-         }
+         var point = ReadKmlTuple(tuples[0], out _);
+         var name = element.Ancestors(ns + "Placemark")
+                           .FirstOrDefault()
+                          ?.Element(ns + "name")
+                          ?.Value.Trim();
+         points.Add(new(string.IsNullOrEmpty(name) ? $"KML_{index++}" : name, point));
       }
 
       return points;
    }
-   
-   private static readonly SearchValues<char> Whitespace = SearchValues.Create(" \t\r\n");
 
    public static void TransformKmlFile(string inputPath, string outputPath, PointTransformAction transform)
    {
-      using var reader = XmlReader.Create(inputPath);
-      using var writer = XmlWriter.Create(outputPath, new() { Indent = true });
-      var sb = new StringBuilder(256);
+      var root = LoadRoot(inputPath, "kml");
+      var ns = root.Name.Namespace;
+      // Do not silently leave unsupported spatial content at its original position.
+      if (root.Descendants()
+              .Any(e =>
+                      (e.Name.Namespace == ns &&
+                       e.Name.LocalName is
+                          "Model" or "GroundOverlay" or "PhotoOverlay" or "NetworkLink" or "Region" or "Update") ||
+                      (e.Name.NamespaceName == "http://www.google.com/kml/ext/2.2" &&
+                       e.Name.LocalName is "Track" or "MultiTrack" or "LatLonQuad")))
+         throw new NotSupportedException("KML contains unsupported spatial elements. Export supported data as CSV instead.");
 
-      while (reader.Read())
-         switch (reader.NodeType)
-         {
-            case XmlNodeType.Element:
-               var isEmpty = reader.IsEmptyElement;
-               if (reader.LocalName == "coordinates" && !isEmpty)
-               {
-                  writer.WriteStartElement(reader.Prefix, reader.LocalName, reader.NamespaceURI);
-                  writer.WriteAttributes(reader, true);
-                  var raw = reader.ReadElementContentAsString();
-                  writer.WriteString(TransformKmlCoordinates(raw, transform, sb));
-                  writer.WriteEndElement();
-               }
-               else
-               {
-                  writer.WriteStartElement(reader.Prefix, reader.LocalName, reader.NamespaceURI);
-                  writer.WriteAttributes(reader, true);
-                  if (isEmpty)
-                     writer.WriteEndElement();
-               }
-
-               break;
-
-            case XmlNodeType.Text:
-               writer.WriteString(reader.Value);
-               break;
-            case XmlNodeType.CDATA:
-               writer.WriteCData(reader.Value);
-               break;
-            case XmlNodeType.EndElement:
-               writer.WriteFullEndElement();
-               break;
-         }
-   }
-
-   private static string TransformKmlCoordinates(string raw, PointTransformAction transform, StringBuilder sb)
-   {
-      sb.Clear();
-      var span = raw.AsSpan();
-      var pos = 0;
-
-      while (pos < span.Length)
+      foreach (var element in KmlCoordinates(root))
       {
-         while (pos < span.Length && char.IsWhiteSpace(span[pos]))
-            pos++;
-         if (pos >= span.Length)
-            break;
-
-         var start = pos;
-         while (pos < span.Length && !char.IsWhiteSpace(span[pos]))
-            pos++;
-
-         var tuple = span[start..pos];
-         if (!TryParseKmlTuple(tuple, out var x, out var y, out var zSuffix))
-            continue;
-
-         Span<Point2D> pt = [new(x, y)];
-         transform(pt);
-
-         if (sb.Length > 0)
-            sb.Append(' ');
-         sb.Append(pt[0].X.ToString("F8", CultureInfo.InvariantCulture));
-         sb.Append(',');
-         sb.Append(pt[0].Y.ToString("F8", CultureInfo.InvariantCulture));
-         if (!zSuffix.IsEmpty)
+         var output = new List<string>();
+         foreach (var tuple in SplitTuples(element.Value))
          {
-            sb.Append(',');
-            sb.Append(zSuffix);
+            var source = ReadKmlTuple(tuple, out var altitude);
+            var point = GeographicExport.Transform(source.X, source.Y, transform);
+            output.Add(point.X.ToString("F8", CultureInfo.InvariantCulture) +
+                       "," +
+                       point.Y.ToString("F8", CultureInfo.InvariantCulture) +
+                       altitude);
          }
+
+         element.Value = string.Join(" ", output);
       }
 
-      return sb.ToString();
+      // Camera/LookAt values are viewing settings, not feature geometry. Leave them unchanged.
+      GeographicExport.WriteAtomically(inputPath, outputPath, temp => root.Document!.Save(temp));
    }
 
-   private static bool TryParseKmlTuple(ReadOnlySpan<char> tuple, out double x, out double y, out ReadOnlySpan<char> zSuffix)
+   private static XElement LoadRoot(string path, string expected)
    {
-      x = y = 0;
-      zSuffix = default;
+      using var reader = XmlReader.Create(path, new() { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
+      var doc = XDocument.Load(reader);
+      if (doc.Root is not { } root || root.Name.LocalName != expected)
+         throw new InvalidDataException($"Invalid {expected.ToUpperInvariant()} document.");
 
-      var c1 = tuple.IndexOf(',');
-      if (c1 < 0)
-         return false;
+      return root;
+   }
 
-      var rest = tuple[(c1 + 1)..];
-      var c2 = rest.IndexOf(',');
+   private static IEnumerable<XElement> GpxPoints(XElement root)
+   {
+      var ns = root.Name.Namespace;
+      return root.Descendants()
+                 .Where(e =>
+                           e.Name.Namespace == ns &&
+                           e.Name.LocalName is "wpt" or "trkpt" or "rtept" &&
+                           !e.Ancestors(ns + "extensions").Any());
+   }
 
-      var xSpan = tuple[..c1];
-      var ySpan = c2 < 0 ? rest : rest[..c2];
-      if (c2 >= 0)
-         zSuffix = rest[(c2 + 1)..];
+   private static Point2D ReadGpxPoint(XElement element)
+   {
+      if (!double.TryParse((string?)element.Attribute("lon"),
+                           NumberStyles.Float,
+                           CultureInfo.InvariantCulture,
+                           out var x) ||
+          !double.TryParse((string?)element.Attribute("lat"),
+                           NumberStyles.Float,
+                           CultureInfo.InvariantCulture,
+                           out var y))
+         throw new InvalidDataException("Invalid GPX coordinate pair.");
 
-      return double.TryParse(xSpan, CultureInfo.InvariantCulture, out x) &&
-             double.TryParse(ySpan, CultureInfo.InvariantCulture, out y);
+      var point = new Point2D(x, y);
+      GeographicExport.Validate(point, true);
+      return point;
+   }
+
+   private static IEnumerable<XElement> KmlCoordinates(XElement root)
+   {
+      var ns = root.Name.Namespace;
+      return root.Descendants(ns + "coordinates")
+                 .Where(e =>
+                           e.Parent is { } parent &&
+                           parent.Name.Namespace == ns &&
+                           parent.Name.LocalName is "Point" or "LineString" or "LinearRing");
+   }
+
+   private static string[] SplitTuples(string value) => value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+
+   private static Point2D ReadKmlTuple(string tuple, out string altitude)
+   {
+      var parts = tuple.Split(',');
+      if (parts.Length is < 2 or > 3 ||
+          !double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ||
+          !double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var y))
+         throw new InvalidDataException("Invalid KML coordinate tuple.");
+
+      altitude = parts.Length == 3 ? "," + parts[2] : string.Empty;
+      var point = new Point2D(x, y);
+      GeographicExport.Validate(point);
+      return point;
    }
 }

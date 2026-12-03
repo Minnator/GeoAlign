@@ -1,6 +1,9 @@
-﻿using GeoAlign;
+﻿#region
+
 using GeoAlign.Core;
 using NUnit.Framework;
+
+#endregion
 
 namespace GeoAlign.Tests;
 
@@ -52,7 +55,8 @@ public sealed class AlignmentSolverTests
       Span<Point2D> src = [new(0, 0), new(100, 0), new(100, 100), new(0, 100), new(50, 50)];
       Span<Point2D> tgt =
       [
-         new(720000.000, 6175000.000), new(720087.036, 6175050.250), new(720036.786, 6175137.286), new(719949.750, 6175087.036), new(720019.893, 6175068.643)
+         new(720000.000, 6175000.000), new(720087.036, 6175050.250), new(720036.786, 6175137.286), new(719949.750, 6175087.036),
+         new(720019.893, 6175068.643),
       ];
 
       Span<double> residuals = stackalloc double[src.Length];

@@ -1,6 +1,6 @@
-﻿#region
+#region
 
-using System.Buffers;
+using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -16,269 +16,570 @@ public sealed partial class MainWindow : Window
 {
    private static readonly FilePickerFileType[] GeoFileTypes =
    [
-      new("Coordinate Files") { Patterns = ["*.csv", "*.txt", "*.geojson", "*.shp", "*.shx", "*.tsv", "*.xyz"] }, FilePickerFileTypes.All,
+      new("Coordinate Files") { Patterns = ["*.csv", "*.txt", "*.geojson", "*.shp", "*.tsv", "*.xyz", "*.gpx", "*.kml", "*.gpkg"] }, FilePickerFileTypes.All,
    ];
+
+   private static readonly FilePickerFileType CsvFileType =
+      new("CSV") { Patterns = ["*.csv"] };
 
    private List<NamedPoint> _sourcePoints = [];
    private List<NamedPoint> _referencePoints = [];
-   private Transform2D? _lastTransform;
+
+   private string? _sourceFilePath;
+   private string? _referenceFilePath;
+   private string? _detectedSourceCrs;
+   private string? _detectedReferenceCrs;
+   private MainViewModel? _observedVm;
 
    public MainWindow()
    {
       InitializeComponent();
+
+      DataContextChanged += (_, _) => ObserveViewModel();
+      ObserveViewModel();
+
+      Closing += (_, e) =>
+      {
+         if (RasterWorkspace.IsBusy)
+         {
+            e.Cancel = true;
+            RasterWorkspace.CancelOperations();
+         }
+      };
+      Closed += (_, _) => RasterWorkspace.Dispose();
    }
 
-   private string? _sourceFilePath;
-
-   private static List<NamedPoint> ReadDataset(string path) =>
-      Path.GetExtension(path).ToLowerInvariant() switch
-      {
-         ".geojson" => GeoJsonIo.ReadPointFeatures(path),
-         ".shp" => ShapefileIo.ReadPointRecords(path),
-         ".gpx" => GpxKmlIo.ReadGpxPoints(path),
-         ".kml" => GpxKmlIo.ReadKmlPoints(path),
-         ".gpkg" => GeoPackageIo.ReadPointFeatures(path),
-         _ => CsvCoordinateIo.ReadCsv(path),
-      };
    private MainViewModel Vm => (MainViewModel)DataContext!;
-
-   private bool ShouldReproject => Vm.SourceCrs != "None" &&
-                                   Vm.TargetCrs != "None" &&
-                                   !string.Equals(Vm.SourceCrs, Vm.TargetCrs, StringComparison.OrdinalIgnoreCase);
 
    private static string ProjDataDir => Path.Combine(AppContext.BaseDirectory, "proj_data");
 
-   private void PairFixPoints()
+   private static List<NamedPoint> ReadDataset(string path) => Path.GetExtension(path).ToLowerInvariant() switch
    {
-      Vm.FixPoints.Clear();
-      if (_sourcePoints.Count == 0 || _referencePoints.Count == 0)
+      ".geojson" => GeoJsonIo.ReadPointFeatures(path),
+      ".shp" => ShapefileIo.ReadPointRecords(path),
+      ".gpx" => GpxKmlIo.ReadGpxPoints(path),
+      ".kml" => GpxKmlIo.ReadKmlPoints(path),
+      ".gpkg" => GeoPackageIo.ReadPointFeatures(path),
+      ".csv" or ".txt" or ".tsv" or ".xyz" => CsvCoordinateIo.ReadCsv(path),
+      _ => throw new NotSupportedException("Unsupported dataset file extension."),
+   };
+
+   private void ObserveViewModel()
+   {
+      var current = DataContext as MainViewModel;
+
+      if (ReferenceEquals(_observedVm, current))
          return;
 
-      var refLookup = new Dictionary<string, Point2D>(_referencePoints.Count, StringComparer.OrdinalIgnoreCase);
-      foreach (var pt in _referencePoints)
-         refLookup[pt.Id] = pt.Coordinates;
+      if (_observedVm is not null)
+      {
+         _observedVm.PropertyChanged -= OnSettingsChanged;
 
-      foreach (var src in _sourcePoints)
-         if (refLookup.TryGetValue(src.Id, out var tgt))
+         foreach (var row in _observedVm.PointRows)
+            row.PropertyChanged -= OnFixPointChanged;
+
+         _observedVm.Loc.PropertyChanged -= OnLanguageChanged;
+      }
+
+      _observedVm = current;
+
+      if (_observedVm is not null)
+      {
+         _observedVm.PropertyChanged += OnSettingsChanged;
+
+         foreach (var row in _observedVm.PointRows)
+            row.PropertyChanged += OnFixPointChanged;
+
+         _observedVm.Loc.PropertyChanged += OnLanguageChanged;
+         RasterWorkspace.SetLanguage(_observedVm.IsGerman);
+      }
+
+      InvalidateCalculation();
+   }
+
+   private void OnLanguageChanged(object? sender, PropertyChangedEventArgs e)
+   {
+      if (DataContext is MainViewModel vm)
+         RasterWorkspace.SetLanguage(vm.IsGerman);
+   }
+
+   private void OnSettingsChanged(
+      object? sender,
+      PropertyChangedEventArgs e)
+   {
+      if (e.PropertyName is
+          nameof(MainViewModel.SelectedMode) or nameof(MainViewModel.SelectedModel) or nameof(MainViewModel.SourceCrs) or nameof(MainViewModel.TargetCrs))
+         InvalidateCalculation();
+   }
+
+   private void OnFixPointChanged(
+      object? sender,
+      PropertyChangedEventArgs e)
+   {
+      if (e.PropertyName == nameof(PointRow.IsEnabled))
+         InvalidateCalculation();
+   }
+
+   private void InvalidateCalculation()
+   {
+      if (DataContext is not MainViewModel vm)
+         return;
+
+      var hadCalculation = vm.Result is not null;
+      vm.Result = null;
+      foreach (var row in vm.PointRows)
+      {
+         row.Result = null;
+         row.IsFlagged = false;
+      }
+
+      if (hadCalculation)
+         vm.SetStatus("Settings changed. Run Calculate again.", "Einstellungen geändert. Erneut berechnen.", StatusSeverity.Warning);
+   }
+
+   private static bool SamePath(string? previous, string current) => previous is not null &&
+                                                                     string.Equals(Path.GetFullPath(previous),
+                                                                                   Path.GetFullPath(current),
+                                                                                   OperatingSystem.IsWindows()
+                                                                                      ? StringComparison.OrdinalIgnoreCase
+                                                                                      : StringComparison.Ordinal);
+
+   private void PairPointRows(bool preserveSelection)
+   {
+      var previous = preserveSelection
+                        ? Vm.PointRows.ToDictionary(row => row.SourceIndex)
+                        : new();
+      foreach (var row in Vm.PointRows)
+         row.PropertyChanged -= OnFixPointChanged;
+      Vm.PointRows.Clear();
+
+      var refLookup = new Dictionary<string, Point2D>(StringComparer.OrdinalIgnoreCase);
+      foreach (var group in _referencePoints.GroupBy(pt => pt.Id, StringComparer.OrdinalIgnoreCase))
+         if (group.Count() == 1)
+            refLookup[group.Key] = group.First().Coordinates;
+
+      for (var i = 0; i < _sourcePoints.Count; i++)
+      {
+         var src = _sourcePoints[i];
+         Point2D? reference = refLookup.TryGetValue(src.Id, out var tgt) ? tgt : null;
+         var enabled = true;
+         if (reference.HasValue &&
+             previous.TryGetValue(i, out var old) &&
+             old.Id == src.Id &&
+             old.Original == src.Coordinates &&
+             old.Reference == reference)
+            enabled = old.IsEnabled;
+
+         var row = new PointRow
          {
-            Vm.FixPoints.Add(new()
+            SourceIndex = i,
+            Id = src.Id,
+            Original = src.Coordinates,
+            Reference = reference,
+            IsEnabled = enabled,
+         };
+         row.PropertyChanged += OnFixPointChanged;
+         Vm.PointRows.Add(row);
+      }
+   }
+
+   private void ValidateSelectedCrs()
+   {
+      if (Vm.RequiresReprojection &&
+          _detectedSourceCrs is not null &&
+          !CrsMetadata.AreEquivalent(_detectedSourceCrs, Vm.SourceCrs, ProjDataDir))
+         throw new InvalidOperationException($"Source CRS must match the detected CRS ({_detectedSourceCrs}).");
+
+      if (Vm.RequiresReprojection && _sourceFilePath is not null)
+         DatasetCrsDetector.ValidateSelection(_sourceFilePath, Vm.SourceCrs, ProjDataDir);
+      if (!Vm.RequiresAlignment)
+         return;
+
+      if (Vm.RequiresReprojection &&
+          _detectedReferenceCrs is not null &&
+          !CrsMetadata.AreEquivalent(_detectedReferenceCrs, Vm.TargetCrs, ProjDataDir))
+         throw new InvalidOperationException($"Target CRS must match the detected reference CRS ({_detectedReferenceCrs}).");
+
+      if (Vm.RequiresReprojection && _referenceFilePath is not null)
+         DatasetCrsDetector.ValidateSelection(_referenceFilePath, Vm.TargetCrs, ProjDataDir);
+
+      if (!Vm.RequiresReprojection &&
+          _detectedSourceCrs is not null &&
+          _detectedReferenceCrs is not null &&
+          !CrsMetadata.AreEquivalent(_detectedSourceCrs, _detectedReferenceCrs, ProjDataDir))
+         throw new InvalidOperationException("Source and reference use different CRS. Choose Combined transformation.");
+   }
+
+   private void OnCalculateClick(
+      object? sender,
+      RoutedEventArgs e)
+   {
+      InvalidateCalculation();
+
+      try
+      {
+         if (_sourcePoints.Count == 0)
+            throw new InvalidOperationException("Load a source dataset first.");
+
+         ValidateSelectedCrs();
+
+         using var pipeline = new TransformationPipeline(Vm.SelectedMode,
+                                                         Vm.RequiresReprojection ? Vm.SourceCrs : _detectedSourceCrs,
+                                                         Vm.RequiresReprojection ? Vm.TargetCrs : _detectedReferenceCrs ?? _detectedSourceCrs,
+                                                         ProjDataDir);
+
+         Transform2D? alignment = null;
+         double? resultRmse = null;
+
+         if (pipeline.RequiresAlignment)
+         {
+            if (_referencePoints.Count == 0)
+               throw new InvalidOperationException("Load a reference dataset first.");
+
+            var ambiguous = ControlPointMatching.FindAmbiguousId(_sourcePoints, _referencePoints);
+            if (ambiguous is not null)
+               throw new InvalidDataException($"Control point ID '{ambiguous}' is not unique. Rename duplicate matching IDs.");
+
+            var enabledRows = Vm.PointRows
+                                .Where(row => row.IsControlPoint && row.IsEnabled)
+                                .ToArray();
+
+            var count = enabledRows.Length;
+
+            var minimum = Vm.SelectedModel ==
+                          TransformModel.Affine
+                             ? 3
+                             : 2;
+
+            if (count < minimum)
+               throw new InvalidOperationException($"At least {minimum} enabled control points are required.");
+
+            var source = new Point2D[count];
+            var target = new Point2D[count];
+            var residuals = new double[count];
+
+            for (var i = 0; i < count; i++)
             {
-               Id = src.Id,
-               SourceX = src.Coordinates.X,
-               SourceY = src.Coordinates.Y,
-               TargetX = tgt.X,
-               TargetY = tgt.Y,
-            });
-         }
-   }
+               source[i] = enabledRows[i].Original;
+               target[i] = enabledRows[i].Reference!.Value;
+            }
 
-   private void OnCalculateClick(object? sender, RoutedEventArgs e)
-   {
-      var enabledRows = new List<FixPointRow>(Vm.FixPoints.Count);
-      foreach (var row in Vm.FixPoints)
-      {
-         row.Residual = 0;
-         if (row.IsEnabled)
-            enabledRows.Add(row);
-      }
+            var fitted = pipeline.Fit(source,
+                                      target,
+                                      Vm.SelectedModel,
+                                      residuals,
+                                      out var rmse);
 
-      var count = enabledRows.Count;
-      var srcBuf = ArrayPool<Point2D>.Shared.Rent(count);
-      var tgtBuf = ArrayPool<Point2D>.Shared.Rent(count);
-      var resBuf = ArrayPool<double>.Shared.Rent(count);
+            if (!double.IsFinite(rmse) ||
+                residuals.Any(r => !double.IsFinite(r)) ||
+                !double.IsFinite(fitted.A) ||
+                !double.IsFinite(fitted.B) ||
+                !double.IsFinite(fitted.C) ||
+                !double.IsFinite(fitted.D) ||
+                !double.IsFinite(fitted.Tx) ||
+                !double.IsFinite(fitted.Ty))
+               throw new InvalidOperationException("Alignment produced invalid results.");
 
-      try
-      {
-         var srcSpan = srcBuf.AsSpan(0, count);
-         var tgtSpan = tgtBuf.AsSpan(0, count);
-         var resSpan = resBuf.AsSpan(0, count);
-
-         for (var i = 0; i < count; i++)
-         {
-            srcSpan[i] = new(enabledRows[i].SourceX, enabledRows[i].SourceY);
-            tgtSpan[i] = new(enabledRows[i].TargetX, enabledRows[i].TargetY);
+            alignment = fitted;
+            resultRmse = rmse;
          }
 
-         if (ShouldReproject)
+         var matches = Vm.PointRows.Where(row => row.IsControlPoint)
+                         .ToDictionary(row => row.SourceIndex,
+                                       row => new ControlPointMatch(row.Reference!.Value, row.IsEnabled));
+         var result = TransformationResult.Create(pipeline,
+                                                  _sourcePoints,
+                                                  matches,
+                                                  Vm.SourceCrs,
+                                                  Vm.TargetCrs,
+                                                  _detectedSourceCrs,
+                                                  _detectedReferenceCrs,
+                                                  pipeline.RequiresAlignment ? Vm.SelectedModel : null,
+                                                  alignment,
+                                                  resultRmse);
+
+         var threshold = ResidualDiagnostics.WarningThreshold(result.Rmse, result.UsedControlPoints);
+         var flagged = 0;
+         for (var i = 0; i < result.Points.Count; i++)
          {
-            using var proj = ProjTransform.Create(Vm.SourceCrs, Vm.TargetCrs, ProjDataDir);
-            proj.TransformInPlace(srcSpan);
+            var row = Vm.PointRows[i];
+            row.Result = result.Points[i];
+            row.IsFlagged = ResidualDiagnostics.IsWarning(result.Points[i], threshold);
+            if (row.IsFlagged)
+               flagged++;
          }
 
-         _lastTransform = AlignmentSolver.Solve(srcSpan, tgtSpan, Vm.SelectedModel, resSpan, out var rmse);
-
-         for (var i = 0; i < count; i++)
-            enabledRows[i].Residual = resSpan[i];
-
-         Vm.RmseText = $"RMSE: {rmse:F4} m";
-         Vm.StatusText = $"Solved {Vm.SelectedModel} using {count} fix points.";
-      }
-      catch (Exception ex)
-      {
-         _lastTransform = null;
-         Vm.RmseText = "RMSE: --";
-         Vm.StatusText = $"Error: {ex.Message}";
-      }
-      finally
-      {
-         ArrayPool<Point2D>.Shared.Return(srcBuf);
-         ArrayPool<Point2D>.Shared.Return(tgtBuf);
-         ArrayPool<double>.Shared.Return(resBuf);
-      }
-   }
-
-   private async void OnOpenSourceClick(object? sender, RoutedEventArgs e)
-   {
-      var path = await PickFileAsync("Select Source Dataset");
-      if (path is null)
-         return;
-
-      _sourceFilePath = path;
-      _sourcePoints = ReadDataset(path);
-      _lastTransform = null;
-      PairFixPoints();
-
-      Vm.SourceFileName = Path.GetFileName(path);
-      Vm.SourceFileDetails = $"{_sourcePoints.Count} points loaded";
-      Vm.StatusText = $"Loaded {_sourcePoints.Count} source points. Paired {Vm.FixPoints.Count} fix points.";
-   }
-
-   private async void OnOpenReferenceClick(object? sender, RoutedEventArgs e)
-   {
-      var path = await PickFileAsync("Select Reference Dataset");
-      if (path is null)
-         return;
-
-      _referencePoints = ReadDataset(path);
-      _lastTransform = null;
-      PairFixPoints();
-
-      Vm.ReferenceFileName = Path.GetFileName(path);
-      Vm.ReferenceFileDetails = $"{_referencePoints.Count} control points loaded";
-      Vm.StatusText = $"Loaded {_referencePoints.Count} reference points. Paired {Vm.FixPoints.Count} fix points.";
-   }
-
-   private async void OnExportClick(object? sender, RoutedEventArgs e)
-   {
-      if (_lastTransform is null || _sourcePoints.Count == 0 || _sourceFilePath is null)
-      {
-         Vm.StatusText = "Run Calculate before exporting.";
-         return;
-      }
-
-      var srcExt = Path.GetExtension(_sourceFilePath).TrimStart('.');
-      var file = await StorageProvider.SaveFilePickerAsync(new()
-      {
-         Title = "Export Aligned Dataset",
-         DefaultExtension = string.IsNullOrEmpty(srcExt) ? "csv" : srcExt,
-         FileTypeChoices = GeoFileTypes,
-      });
-
-      var path = file?.TryGetLocalPath();
-      if (path is null)
-         return;
-
-      var transform = _lastTransform.Value;
-      var proj = ShouldReproject ? ProjTransform.Create(Vm.SourceCrs, Vm.TargetCrs, ProjDataDir) : default;
-      var hasProj = ShouldReproject;
-
-      try
-      {
-         var outExt = Path.GetExtension(path).ToLowerInvariant();
-         if (outExt == ".geojson" && _sourceFilePath.EndsWith(".geojson", StringComparison.OrdinalIgnoreCase))
+         Vm.Result = result;
+         if (!pipeline.RequiresAlignment)
          {
-            GeoJsonIo.TransformFile(_sourceFilePath, path, ApplyPipeline);
-            Vm.StatusText = $"Exported aligned GeoJSON to {Path.GetFileName(path)}.";
-            return;
+            Vm.SetStatus($"Reprojection successful: {result.Points.Count} points.",
+                         $"Umprojektion erfolgreich: {result.Points.Count} Punkte.",
+                         StatusSeverity.Success);
          }
-
-         if (outExt == ".shp" && _sourceFilePath.EndsWith(".shp", StringComparison.OrdinalIgnoreCase))
+         else if (flagged > 0)
          {
-            ShapefileIo.TransformFile(_sourceFilePath, path, ApplyPipeline);
-            Vm.StatusText = $"Exported aligned Shapefile to {Path.GetFileName(path)}.";
-            return;
+            Vm.SetStatus($"Calculated. {flagged} control point(s) flagged; review residuals.",
+                         $"Berechnet. {flagged} auffällige Passpunkte; Restklaffungen prüfen.",
+                         StatusSeverity.Warning);
          }
-         
-         if (outExt == ".gpkg" && _sourceFilePath.EndsWith(".gpkg", StringComparison.OrdinalIgnoreCase))
+         else if (!pipeline.RequiresReprojection && _detectedSourceCrs is not null && _detectedReferenceCrs is null)
          {
-            GeoPackageIo.TransformFile(_sourceFilePath, path, ApplyPipeline);
-            Vm.StatusText = $"Exported aligned GeoPackage to {Path.GetFileName(path)}.";
-            return;
+            Vm.SetStatus("Calculated. Reference CRS unknown; source CRS assumed for the output.",
+                         "Berechnet. Referenz-KBS unbekannt; Quell-KBS für Ausgabe angenommen.",
+                         StatusSeverity.Warning);
          }
-         
-         if (outExt == ".gpx" && _sourceFilePath.EndsWith(".gpx", StringComparison.OrdinalIgnoreCase))
+         else
          {
-            GpxKmlIo.TransformGpxFile(_sourceFilePath, path, ApplyPipeline);
-            Vm.StatusText = $"Exported aligned GPX to {Path.GetFileName(path)}.";
-            return;
-         }
-         
-         if (outExt == ".kml" && _sourceFilePath.EndsWith(".kml", StringComparison.OrdinalIgnoreCase))
-         {
-            GpxKmlIo.TransformKmlFile(_sourceFilePath, path, ApplyPipeline);
-            Vm.StatusText = $"Exported aligned KML to {Path.GetFileName(path)}.";
-            return;
-         }
-
-         var count = _sourcePoints.Count;
-         var coordsBuf = ArrayPool<Point2D>.Shared.Rent(count);
-         var outputBuf = ArrayPool<NamedPoint>.Shared.Rent(count);
-
-         try
-         {
-            var coords = coordsBuf.AsSpan(0, count);
-            for (var i = 0; i < count; i++)
-               coords[i] = _sourcePoints[i].Coordinates;
-
-            ApplyPipeline(coords);
-
-            var output = outputBuf.AsSpan(0, count);
-            for (var i = 0; i < count; i++)
-               output[i] = new(_sourcePoints[i].Id, coords[i]);
-
-            CsvCoordinateIo.WriteCsv(path, output);
-            Vm.StatusText = $"Exported {count} aligned points to {Path.GetFileName(path)}.";
-         }
-         finally
-         {
-            ArrayPool<Point2D>.Shared.Return(coordsBuf);
-            ArrayPool<NamedPoint>.Shared.Return(outputBuf);
+            Vm.SetStatus($"Calculated with {result.UsedControlPoints} control points.",
+                         $"Mit {result.UsedControlPoints} Passpunkten berechnet.",
+                         StatusSeverity.Success);
          }
       }
       catch (Exception ex)
       {
-         Vm.StatusText = $"Export failed: {ex.Message}";
-      }
-      finally
-      {
-         if (hasProj)
-            proj.Dispose();
-      }
+         InvalidateCalculation();
 
-      return;
-
-      void ApplyPipeline(Span<Point2D> pts)
-      {
-         if (hasProj)
-            proj.TransformInPlace(pts);
-
-         transform.ApplyInPlace(pts);
+         Vm.SetStatus($"Error: {ex.GetBaseException().Message}", $"Fehler: {ex.GetBaseException().Message}", StatusSeverity.Error);
       }
    }
 
-   private async Task<string?> PickFileAsync(string title)
+   private async void OnOpenSourceClick(
+      object? sender,
+      RoutedEventArgs e)
    {
-      var files = await StorageProvider.OpenFilePickerAsync(new()
+      try
       {
-         Title = title,
-         AllowMultiple = false,
-         FileTypeFilter = GeoFileTypes,
-      });
+         var path = await PickFileAsync("Select Source Dataset");
 
-      return files.Count > 0 ? files[0].TryGetLocalPath() : null;
+         if (path is null)
+            return;
+
+         var points = ReadDataset(path);
+         if (points.Count == 0)
+            throw new InvalidDataException("No supported point records found in this dataset.");
+
+         var crs = DatasetCrsDetector.Detect(path, ProjDataDir);
+
+         var sameDataset = SamePath(_sourceFilePath, path);
+         _sourceFilePath = path;
+         _detectedSourceCrs = crs;
+         _sourcePoints = points;
+         Vm.SourceCrs = Vm.AddCrsOption(crs);
+
+         InvalidateCalculation();
+         PairPointRows(sameDataset);
+
+         Vm.SetDatasetInfo(true, Path.GetFileName(path), points.Count, crs);
+         Vm.SetStatus($"Loaded {points.Count} source points. Paired {Vm.ControlPointCount} control points.",
+                      $"{points.Count} Quellpunkte geladen. {Vm.ControlPointCount} Passpunkte zugeordnet.");
+      }
+      catch (Exception ex)
+      {
+         Vm.SetStatus($"Import failed: {ex.GetBaseException().Message}", $"Import fehlgeschlagen: {ex.GetBaseException().Message}", StatusSeverity.Error);
+      }
    }
 
-   private async void OnHelpClick(object? sender, RoutedEventArgs e)
+   private async void OnOpenReferenceClick(
+      object? sender,
+      RoutedEventArgs e)
+   {
+      try
+      {
+         var path = await PickFileAsync("Select Reference Dataset");
+
+         if (path is null)
+            return;
+
+         var points = ReadDataset(path);
+         if (points.Count == 0)
+            throw new InvalidDataException("No supported point records found in this dataset.");
+
+         var crs = DatasetCrsDetector.Detect(path, ProjDataDir);
+         var sameDataset = SamePath(_referenceFilePath, path);
+         _referenceFilePath = path;
+         _referencePoints = points;
+         _detectedReferenceCrs = crs;
+         Vm.TargetCrs = Vm.AddCrsOption(crs);
+
+         InvalidateCalculation();
+         PairPointRows(sameDataset);
+
+         Vm.SetDatasetInfo(false, Path.GetFileName(path), points.Count, crs);
+         Vm.SetStatus($"Loaded {points.Count} reference points. Paired {Vm.ControlPointCount} control points.",
+                      $"{points.Count} Referenzpunkte geladen. {Vm.ControlPointCount} Passpunkte zugeordnet.");
+      }
+      catch (Exception ex)
+      {
+         Vm.SetStatus($"Import failed: {ex.GetBaseException().Message}", $"Import fehlgeschlagen: {ex.GetBaseException().Message}", StatusSeverity.Error);
+      }
+   }
+
+   private static bool CanExportOriginalFormat(
+      string extension,
+      TransformationResult calculation)
+   {
+      var requiresReprojection =
+         calculation.Mode != TransformationMode.AlignmentOnly;
+
+      return extension switch
+      {
+         ".shp" or ".gpkg" => true,
+
+         ".geojson" or ".gpx" or ".kml" =>
+            !requiresReprojection ||
+            string.Equals(calculation.TargetCrs,
+                          "EPSG:4326",
+                          StringComparison.OrdinalIgnoreCase),
+
+         _ => false,
+      };
+   }
+
+   private async void OnExportClick(
+      object? sender,
+      RoutedEventArgs e)
+   {
+      try
+      {
+         var calculation = Vm.Result;
+         var sourcePath = _sourceFilePath;
+         var sourcePoints = _sourcePoints;
+
+         if (calculation is null ||
+             sourcePath is null ||
+             sourcePoints.Count == 0)
+         {
+            Vm.SetStatus("Run Calculate before exporting.", "Vor dem Export berechnen.", StatusSeverity.Warning);
+
+            return;
+         }
+
+         var sourceExtension =
+            Path.GetExtension(sourcePath).ToLowerInvariant();
+
+         var canPreserveFormat =
+            CanExportOriginalFormat(sourceExtension, calculation);
+
+         FilePickerFileType[] exportTypes =
+            canPreserveFormat
+               ? [new("Original format") { Patterns = [$"*{sourceExtension}"] }, CsvFileType]
+               : [CsvFileType];
+
+         var file = await StorageProvider.SaveFilePickerAsync(new()
+         {
+            Title = "Export Transformed Dataset",
+            DefaultExtension = canPreserveFormat
+                                  ? sourceExtension.TrimStart('.')
+                                  : "csv",
+            FileTypeChoices = exportTypes,
+         });
+
+         var path = file?.TryGetLocalPath();
+
+         if (path is null)
+            return;
+
+         if (!ReferenceEquals(calculation, Vm.Result))
+         {
+            Vm.SetStatus("Settings changed. Run Calculate again.", "Einstellungen geändert. Erneut berechnen.", StatusSeverity.Warning);
+
+            return;
+         }
+
+         if (string.Equals(Path.GetFullPath(sourcePath),
+                           Path.GetFullPath(path),
+                           StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Choose a different file to avoid overwriting the source.");
+
+         var outExt =
+            Path.GetExtension(path).ToLowerInvariant();
+
+         if (outExt != ".csv" &&
+             (!canPreserveFormat ||
+              outExt != sourceExtension))
+            throw new InvalidOperationException("This export format is not supported for the selected transformation. Use CSV.");
+
+         if (outExt == ".csv")
+         {
+            CsvCoordinateIo.WriteCsv(path, calculation.ToNamedPoints());
+            Vm.SetStatus($"Exported to {Path.GetFileName(path)}.", $"Exportiert nach {Path.GetFileName(path)}.", StatusSeverity.Success);
+            return;
+         }
+
+         using var pipeline = new TransformationPipeline(calculation.Mode,
+                                                         calculation.RequiresReprojection ? calculation.SourceCrs : calculation.InputCrs,
+                                                         calculation.RequiresReprojection ? calculation.TargetCrs : calculation.OutputCrs,
+                                                         ProjDataDir,
+                                                         calculation.Alignment);
+
+         switch (outExt)
+         {
+            case ".geojson":
+               GeoJsonIo.TransformFile(sourcePath,
+                                       path,
+                                       pipeline.ApplyInPlace);
+               break;
+
+            case ".shp":
+               ShapefileIo.TransformFile(sourcePath,
+                                         path,
+                                         pipeline.ApplyInPlace,
+                                         pipeline.RequiresReprojection || calculation.InputCrs is null
+                                            ? calculation.OutputCrs
+                                            : null,
+                                         ProjDataDir,
+                                         pipeline.RequiresReprojection ? calculation.SourceCrs : null);
+               break;
+
+            case ".gpkg":
+               GeoPackageIo.TransformFile(sourcePath,
+                                          path,
+                                          pipeline.ApplyInPlace,
+                                          pipeline.RequiresReprojection ? calculation.SourceCrs : null,
+                                          pipeline.RequiresReprojection || calculation.InputCrs is null ? calculation.OutputCrs : null,
+                                          ProjDataDir);
+               break;
+
+            case ".gpx":
+               GpxKmlIo.TransformGpxFile(sourcePath,
+                                         path,
+                                         pipeline.ApplyInPlace);
+               break;
+
+            case ".kml":
+               GpxKmlIo.TransformKmlFile(sourcePath,
+                                         path,
+                                         pipeline.ApplyInPlace);
+               break;
+         }
+
+         Vm.SetStatus($"Exported to {Path.GetFileName(path)}.", $"Exportiert nach {Path.GetFileName(path)}.", StatusSeverity.Success);
+      }
+      catch (Exception ex)
+      {
+         Vm.SetStatus($"Export failed: {ex.GetBaseException().Message}", $"Export fehlgeschlagen: {ex.GetBaseException().Message}", StatusSeverity.Error);
+      }
+   }
+
+   private async Task<string?> PickFileAsync(
+      string title)
+   {
+      var files =
+         await StorageProvider.OpenFilePickerAsync(new()
+         {
+            Title = title,
+            AllowMultiple = false,
+            FileTypeFilter = GeoFileTypes,
+         });
+
+      return files.Count > 0
+                ? files[0].TryGetLocalPath()
+                : null;
+   }
+
+   private async void OnHelpClick(
+      object? sender,
+      RoutedEventArgs e)
    {
       var dialog = new Window
       {
@@ -287,18 +588,21 @@ public sealed partial class MainWindow : Window
          Height = 440,
          CanResize = false,
          WindowStartupLocation = WindowStartupLocation.CenterOwner,
-         Background = Brush.Parse("#1E1F22"),
+         Background = Brush.Parse("#1c1c1c"),
+         Foreground = Brush.Parse("#dfdfdf"),
       };
 
       var closeButton = new Button
       {
          Content = Vm.Loc.HelpClose,
-         HorizontalAlignment = HorizontalAlignment.Right,
+         HorizontalAlignment =
+            HorizontalAlignment.Right,
          Margin = new(0, 12, 0, 0),
       };
       closeButton.Click += (_, _) => dialog.Close();
 
       var panel = new DockPanel { Margin = new(18) };
+
       DockPanel.SetDock(closeButton, Dock.Bottom);
       panel.Children.Add(closeButton);
       panel.Children.Add(new ScrollViewer
@@ -308,11 +612,23 @@ public sealed partial class MainWindow : Window
             Text = Vm.Loc.HelpBody,
             TextWrapping = TextWrapping.Wrap,
             LineHeight = 20,
-            Foreground = Brush.Parse("#E2E5EB"),
+            Foreground = Brush.Parse("#dfdfdf"),
          },
       });
 
       dialog.Content = panel;
       await dialog.ShowDialog(this);
+   }
+
+   private void OnClearReferenceClick(object? sender, RoutedEventArgs e)
+   {
+      _referenceFilePath = null;
+      _referencePoints = [];
+      _detectedReferenceCrs = null;
+      Vm.TargetCrs = "None";
+      InvalidateCalculation();
+      PairPointRows(false);
+      Vm.SetDatasetInfo(false, null!, 0, null);
+      Vm.SetStatus("Reference dataset cleared.", "Referenzdatensatz entfernt.");
    }
 }

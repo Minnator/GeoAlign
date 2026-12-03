@@ -1,4 +1,4 @@
-﻿#region
+#region
 
 using System.Buffers.Binary;
 using System.Text.Json;
@@ -89,7 +89,7 @@ public sealed class FormatIoTests
                            }
                            """);
 
-         var shift = new Transform2D(1, 0, 100, 0, 1, 200);
+         var shift = new Transform2D(1, 0, 20, 0, 1, 30);
          GeoJsonIo.TransformFile(inputPath, outputPath, shift.ApplyInPlace);
 
          using var doc = JsonDocument.Parse(File.ReadAllBytes(outputPath));
@@ -97,10 +97,10 @@ public sealed class FormatIoTests
          var ring = feature.GetProperty("geometry").GetProperty("coordinates")[0];
 
          Assert.That(feature.GetProperty("properties").GetProperty("name").GetString(), Is.EqualTo("Parcel_A"));
-         Assert.That(ring[0][0].GetDouble(), Is.EqualTo(100.0).Within(1e-9));
-         Assert.That(ring[0][1].GetDouble(), Is.EqualTo(200.0).Within(1e-9));
-         Assert.That(ring[2][0].GetDouble(), Is.EqualTo(110.0).Within(1e-9));
-         Assert.That(ring[2][1].GetDouble(), Is.EqualTo(210.0).Within(1e-9));
+         Assert.That(ring[0][0].GetDouble(), Is.EqualTo(20.0).Within(1e-9));
+         Assert.That(ring[0][1].GetDouble(), Is.EqualTo(30.0).Within(1e-9));
+         Assert.That(ring[2][0].GetDouble(), Is.EqualTo(30.0).Within(1e-9));
+         Assert.That(ring[2][1].GetDouble(), Is.EqualTo(40.0).Within(1e-9));
       }
       finally
       {

@@ -1,5 +1,5 @@
 <Solution>
-    <Project Path="GeoAlign.Core/GeoAlign.Core.csproj" />
-    <Project Path="GeoAlign.Desktop/GeoAlign.Desktop.csproj" />
-    <Project Path="GeoAlign.Tests/GeoAlign.Tests.csproj" />
+    <Project Path="GeoAlign.Core/GeoAlign.Core.csproj"/>
+    <Project Path="GeoAlign.Desktop/GeoAlign.Desktop.csproj"/>
+    <Project Path="GeoAlign.Tests/GeoAlign.Tests.csproj"/>
 </Solution>

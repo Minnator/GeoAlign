@@ -1,4 +1,4 @@
-﻿#region
+#region
 
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
@@ -77,12 +77,12 @@ public sealed unsafe partial class GpxKmlGeoPackageTests
          Assert.That(pts[0].Id, Is.EqualTo("SurveyLine"));
          Assert.That(pts[0].Coordinates, Is.EqualTo(new Point2D(10.0, 50.0)));
 
-         var shift = new Transform2D(1, 0, 100.0, 0, 1, 200.0);
+         var shift = new Transform2D(1, 0, 10.0, 0, 1, 5.0);
          GpxKmlIo.TransformKmlFile(inputPath, outputPath, shift.ApplyInPlace);
 
          var xml = File.ReadAllText(outputPath);
-         Assert.That(xml, Does.Contain("110.00000000,250.00000000,42.5"));
-         Assert.That(xml, Does.Contain("120.00000000,260.00000000,45.0"));
+         Assert.That(xml, Does.Contain("20.00000000,55.00000000,42.5"));
+         Assert.That(xml, Does.Contain("30.00000000,65.00000000,45.0"));
       }
       finally
       {
@@ -94,8 +94,8 @@ public sealed unsafe partial class GpxKmlGeoPackageTests
    [Test]
    public void GeoPackage_ReadsAndTransformsPointWkb()
    {
-      var inputPath = Path.ChangeExtension(Path.GetTempFileName(), ".gpkg");
-      var outputPath = Path.ChangeExtension(Path.GetTempFileName(), ".gpkg");
+      var inputPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.gpkg");
+      var outputPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.gpkg");
       try
       {
          CreateTestGeoPackage(inputPath, 100.0, 200.0);
@@ -121,46 +121,154 @@ public sealed unsafe partial class GpxKmlGeoPackageTests
       }
    }
 
+   [Test]
+   public void NativeLibraries_ProjThenSqlite()
+   {
+      VerifyProjTransformation();
+      VerifySqliteGeoPackage();
+   }
+
+   [Test]
+   public void NativeLibraries_SqliteThenProj()
+   {
+      VerifySqliteGeoPackage();
+      VerifyProjTransformation();
+   }
+
+   private static void VerifyProjTransformation()
+   {
+      var dataDir = Path.Combine(AppContext.BaseDirectory, "proj_data");
+
+      using var transform = ProjTransform.Create("EPSG:4326", "EPSG:25832", dataDir);
+
+      var points = new Point2D[] { new(9.0, 49.0) };
+
+      var count = transform.TransformInPlace(points);
+
+      Assert.That(count, Is.EqualTo((nuint)1));
+      Assert.That(points[0].X,
+                  Is.EqualTo(500000.0).Within(0.01));
+      Assert.That(points[0].Y,
+                  Is.EqualTo(5427455.781077).Within(0.01));
+   }
+
+   private static void VerifySqliteGeoPackage()
+   {
+      var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.gpkg");
+
+      try
+      {
+         CreateTestGeoPackage(path, 100.0, 200.0);
+
+         var points = GeoPackageIo.ReadPointFeatures(path);
+
+         Assert.That(points, Has.Count.EqualTo(1));
+         Assert.That(points[0].Coordinates.X,
+                     Is.EqualTo(100.0).Within(1e-9));
+         Assert.That(points[0].Coordinates.Y,
+                     Is.EqualTo(200.0).Within(1e-9));
+      }
+      finally
+      {
+         File.Delete(path);
+      }
+   }
+
    [LibraryImport("sqlite3", EntryPoint = "sqlite3_open", StringMarshalling = StringMarshalling.Utf8)]
    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
    private static partial int SqliteOpen(string filename, out void* db);
 
    [LibraryImport("sqlite3", EntryPoint = "sqlite3_close")]
    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-   private static partial void SqliteClose(void* db);
+   private static partial int SqliteClose(void* db);
 
    [LibraryImport("sqlite3", EntryPoint = "sqlite3_exec", StringMarshalling = StringMarshalling.Utf8)]
    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-   private static partial void SqliteExec(void* db, string sql, void* cb, void* arg, void** errMsg);
+   private static partial int SqliteExec(void* db, string sql, void* cb, void* arg, void** errMsg);
 
    private static void CreateTestGeoPackage(string path, double x, double y)
    {
-      // 8-byte GPKG header (little-endian, no envelope) + 21-byte WKB Point
+      // 8-byte GPKG header + 21-byte WKB Point
       Span<byte> blob = stackalloc byte[29];
       blob[0] = (byte)'G';
       blob[1] = (byte)'P';
       blob[2] = 0;
       blob[3] = 1;
-      BinaryPrimitives.WriteInt32LittleEndian(blob[4..8], 4326);
+
+      // Undefined Cartesian CRS: these synthetic coordinates are not WGS84.
+      BinaryPrimitives.WriteInt32LittleEndian(blob[4..8], -1);
+
       blob[8] = 1;
+
       BinaryPrimitives.WriteUInt32LittleEndian(blob[9..13], 1);
       BinaryPrimitives.WriteDoubleLittleEndian(blob[13..21], x);
       BinaryPrimitives.WriteDoubleLittleEndian(blob[21..29], y);
 
       var hex = Convert.ToHexString(blob);
-      if (SqliteOpen(path, out var db) != 0)
-         Assert.Inconclusive("sqlite3 native library not available in test output.");
+      var openResult = SqliteOpen(path, out var db);
+      var closeResult = 0;
 
       try
       {
-         SqliteExec(db, "CREATE TABLE gpkg_geometry_columns (table_name TEXT, column_name TEXT);", null, null, null);
-         SqliteExec(db, "INSERT INTO gpkg_geometry_columns VALUES ('points', 'geom');", null, null, null);
-         SqliteExec(db, "CREATE TABLE points (geom BLOB);", null, null, null);
-         SqliteExec(db, $"INSERT INTO points VALUES (X'{hex}');", null, null, null);
+         Assert.That(openResult,
+                     Is.EqualTo(0),
+                     "Failed to open SQLite test database.");
+
+         ExecuteSqlChecked(db,
+                           """
+                           CREATE TABLE gpkg_spatial_ref_sys (
+                               srs_id INTEGER PRIMARY KEY,
+                               definition TEXT NOT NULL
+                           );
+
+                           INSERT INTO gpkg_spatial_ref_sys VALUES (-1, 'undefined');
+
+                           CREATE TABLE gpkg_contents (
+                               table_name TEXT PRIMARY KEY,
+                               data_type TEXT,
+                               srs_id INTEGER,
+                               min_x REAL,
+                               min_y REAL,
+                               max_x REAL,
+                               max_y REAL,
+                               last_change TEXT
+                           );
+
+                           INSERT INTO gpkg_contents (table_name, data_type, srs_id)
+                           VALUES ('points', 'features', -1);
+
+                           CREATE TABLE gpkg_geometry_columns (
+                               table_name TEXT,
+                               column_name TEXT,
+                               srs_id INTEGER
+                           );
+
+                           INSERT INTO gpkg_geometry_columns VALUES ('points', 'geom', -1);
+                           """);
+
+         ExecuteSqlChecked(db,
+                           "CREATE TABLE points (geom BLOB);");
+
+         ExecuteSqlChecked(db,
+                           $"INSERT INTO points VALUES (X'{hex}');");
       }
       finally
       {
-         SqliteClose(db);
+         if (db != null)
+            closeResult = SqliteClose(db);
       }
+
+      Assert.That(closeResult,
+                  Is.EqualTo(0),
+                  "Failed to close SQLite test database.");
+   }
+
+   private static void ExecuteSqlChecked(void* db, string sql)
+   {
+      var result = SqliteExec(db, sql, null, null, null);
+
+      Assert.That(result,
+                  Is.EqualTo(0),
+                  $"SQLite statement failed: {sql}");
    }
 }

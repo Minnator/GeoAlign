@@ -1,6 +1,220 @@
 ﻿<Application xmlns = "https://github.com/avaloniaui" xmlns:x = "http://schemas.microsoft.com/winfx/2006/xaml"
-             x:Class = "GeoAlign.Desktop.App" RequestedThemeVariant = "Default">
+             x:Class = "GeoAlign.Desktop.App" RequestedThemeVariant = "Dark">
+    <Application.Resources>
+        <ResourceDictionary>
+            <!-- Back colors and their brushes -->
+            <Color x:Key = "InlineBackColor"> #333333 </Color>
+            <Color x:Key = "DefaultBackColor"> #222222 </Color>
+            <Color x:Key = "DarkBackColor"> #1c1c1c </Color>
+            <Color x:Key = "LightBackColor"> #393939 </Color>
+            <Color x:Key = "SelectedBackColor"> #575757 </Color>
+            <Color x:Key = "DarkerSelectedBackColor"> #484848 </Color>
+            <Color x:Key = "RowAlternatingColor"> #757373 </Color>
+            <Color x:Key = "BlueSelectionBackColor"> #2e436e </Color>
+            <Color x:Key = "AggressiveRedBackColor"> #e81123 </Color>
+            <Color x:Key = "DimErrorRedColor"> #a11727 </Color>
+            <Color x:Key = "DiwWarningYellowColor"> #a3850e </Color>
+            <Color x:Key = "DimInformationBlueColor"> #2373b8 </Color>
+            <Color x:Key = "BlueAccentColor"> #3574f0 </Color>
+            <Color x:Key = "OrangeAccentColor"> #E06666 </Color>
+            <Color x:Key = "YellowAccentColor"> #FFD700 </Color>
+            <Color x:Key = "BlueComplementaryBackColor"> #232a35 </Color>
+            <Color x:Key = "LightGrayAccentColor"> #A9B7C6 </Color>
+            <Color x:Key = "GreenColor"> #528d57 </Color>
+            <Color x:Key = "EmbeddedBorderColor"> #800080 </Color>
+            <Color x:Key = "MarkedColor"> #663b0a </Color>
+            <Color x:Key = "DarkGreenColor"> #004503 </Color>
+            <Color x:Key = "DarkYellowColor"> #8B8C00 </Color>
+
+            <SolidColorBrush x:Key = "GreenColorBrush" Color = "{StaticResource GreenColor}" />
+            <SolidColorBrush x:Key = "InlineBackColorBrush" Color = "{StaticResource InlineBackColor}" />
+            <SolidColorBrush x:Key = "DefaultBackColorBrush" Color = "{StaticResource DefaultBackColor}" />
+            <SolidColorBrush x:Key = "DarkBackColorBrush" Color = "{StaticResource DarkBackColor}" />
+            <SolidColorBrush x:Key = "LightBackColorBrush" Color = "{StaticResource LightBackColor}" />
+            <SolidColorBrush x:Key = "SelectedBackColorBrush" Color = "{StaticResource SelectedBackColor}" />
+            <SolidColorBrush x:Key = "BlueSelectionBackColorBrush" Color = "{StaticResource BlueSelectionBackColor}" />
+            <SolidColorBrush x:Key = "BlueAccentColorBrush" Color = "{StaticResource BlueAccentColor}" />
+            <SolidColorBrush x:Key = "OrangeAccentColorBrush" Color = "{StaticResource OrangeAccentColor}" />
+            <SolidColorBrush x:Key = "GreenAccentColorBrush" Color = "{StaticResource YellowAccentColor}" />
+            <SolidColorBrush x:Key = "YellowAccentColorBrush" Color = "{StaticResource YellowAccentColor}" />
+            <SolidColorBrush x:Key = "BlueComplementaryBackColorBrush"
+                             Color = "{StaticResource BlueComplementaryBackColor}" />
+            <SolidColorBrush x:Key = "DarkerSelectedBackColorBrush" Color = "{StaticResource DarkerSelectedBackColor}" />
+            <SolidColorBrush x:Key = "RowAlternatingColorColorBrush" Color = "{StaticResource DarkerSelectedBackColor}" />
+            <SolidColorBrush x:Key = "AggressiveRedBackColorBrush" Color = "{StaticResource AggressiveRedBackColor}" />
+            <SolidColorBrush x:Key = "AccentBackColorBrush" Color = "#FF0e3338" />
+            <SolidColorBrush x:Key = "LightAccentBackColorBrush" Color = "#194d55" />
+            <SolidColorBrush x:Key = "VeryLightAccentBackColorBrush" Color = "#4f818a" />
+            <SolidColorBrush x:Key = "DimErrorRedColorBrush" Color = "{StaticResource DimErrorRedColor}" />
+            <SolidColorBrush x:Key = "DimWarningYellowColorBrush" Color = "{StaticResource DiwWarningYellowColor}" />
+            <SolidColorBrush x:Key = "DimInformationBlueColorBrush" Color = "{StaticResource DimInformationBlueColor}" />
+            <SolidColorBrush x:Key = "EmbeddedBorderColorBrush" Color = "{StaticResource EmbeddedBorderColor}" />
+            <SolidColorBrush x:Key = "MarkedColorBrush" Color = "{StaticResource MarkedColor}" />
+            <SolidColorBrush x:Key = "DarkGreenColorBrush" Color = "{StaticResource DarkGreenColor}" />
+            <SolidColorBrush x:Key = "DarkYellowColorBrush" Color = "{StaticResource DarkYellowColor}" />
+            <SolidColorBrush x:Key = "LightGrayAccentColorBrush" Color = "{StaticResource LightGrayAccentColor}" />
+
+            <LinearGradientBrush x:Key = "AccentGradientBrush" StartPoint = "-20%,-20%" EndPoint = "60%,60%">
+                <GradientStop Color = "#FF0C2E31" Offset = "0.0" />
+                <GradientStop Color = "#FF0C2E31" Offset = "0.1" />
+                <GradientStop Color = "#FF102D2F" Offset = "0.1" />
+                <GradientStop Color = "#FF102D2F" Offset = "0.2" />
+                <GradientStop Color = "#FF132B2D" Offset = "0.2" />
+                <GradientStop Color = "#FF132B2D" Offset = "0.3" />
+                <GradientStop Color = "#FF162A2C" Offset = "0.3" />
+                <GradientStop Color = "#FF162A2C" Offset = "0.4" />
+                <GradientStop Color = "#FF18282A" Offset = "0.4" />
+                <GradientStop Color = "#FF18282A" Offset = "0.5" />
+                <GradientStop Color = "#FF1A2728" Offset = "0.5" />
+                <GradientStop Color = "#FF1A2728" Offset = "0.6" />
+                <GradientStop Color = "#FF1C2526" Offset = "0.6" />
+                <GradientStop Color = "#FF1C2526" Offset = "0.7" />
+                <GradientStop Color = "#FF1E2425" Offset = "0.7" />
+                <GradientStop Color = "#FF1E2425" Offset = "0.8" />
+                <GradientStop Color = "#FF202223" Offset = "0.8" />
+                <GradientStop Color = "#FF202223" Offset = "0.9" />
+                <GradientStop Color = "#FF212121" Offset = "0.9" />
+                <GradientStop Color = "#FF212121" Offset = "1.0" />
+            </LinearGradientBrush>
+
+            <LinearGradientBrush x:Key = "OrangeAccentGradientBrush" StartPoint = "0%,0%" EndPoint = "100%,200%">
+                <GradientStop Color = "DarkOrange" Offset = "0.0" />
+                <GradientStop Color = "BlueViolet" Offset = "1.0" />
+            </LinearGradientBrush>
+
+            <LinearGradientBrush x:Key = "InvertedAccentGradientBrush" StartPoint = "-20%,-20%" EndPoint = "100%,100%">
+                <GradientStop Color = "{StaticResource DefaultBackColor}" Offset = "0.6" />
+                <GradientStop Color = "#FF0e3338" Offset = "0.85" />
+            </LinearGradientBrush>
+
+            <!-- Foreground colors and their brushes -->
+            <Color x:Key = "GreenForeColor"> #50964d </Color>
+            <Color x:Key = "GreyedOutForeColor"> #676e70 </Color>
+            <Color x:Key = "DisabledForeColor"> #595959 </Color>
+            <Color x:Key = "LightForeColor"> #cccccc </Color>
+            <Color x:Key = "LightContrastForeColor"> #747474 </Color>
+            <Color x:Key = "DefaultForeColor"> #dfdfdf </Color>
+
+            <SolidColorBrush x:Key = "GreenForeColorBrush" Color = "{StaticResource GreenForeColor}" />
+            <SolidColorBrush x:Key = "GreyedOutForeColorBrush" Color = "{StaticResource GreyedOutForeColor}" />
+            <SolidColorBrush x:Key = "DisabledForeColorBrush" Color = "{StaticResource DisabledForeColor}" />
+            <SolidColorBrush x:Key = "LightForeColorBrush" Color = "{StaticResource LightForeColor}" />
+            <SolidColorBrush x:Key = "DefaultForeColorBrush" Color = "{StaticResource DefaultForeColor}" />
+            <SolidColorBrush x:Key = "LightContrastForeColorBrush" Color = "{StaticResource LightContrastForeColor}" />
+
+            <!-- Border colors and their brushes -->
+            <Color x:Key = "DefaultBorderColor"> #454545 </Color>
+            <Color x:Key = "SelectedControlBorderColor"> #3574f0 </Color>
+
+            <SolidColorBrush x:Key = "DefaultBorderColorBrush" Color = "{StaticResource DefaultBorderColor}" />
+            <SolidColorBrush x:Key = "SelectedControlBorderColorBrush"
+                             Color = "{StaticResource SelectedControlBorderColor}" />
+
+            <!-- FluentTheme dark palette overrides -->
+            <Color x:Key = "SystemAccentColor"> #3574f0 </Color>
+            <Color x:Key = "SystemAccentColorLight1"> #4d86f5 </Color>
+            <Color x:Key = "SystemAccentColorDark1"> #2e436e </Color>
+        </ResourceDictionary>
+    </Application.Resources>
+
     <Application.Styles>
         <FluentTheme />
+
+        <Style Selector = "Window">
+            <Setter Property = "Background" Value = "{StaticResource DarkBackColorBrush}" />
+            <Setter Property = "Foreground" Value = "{StaticResource DefaultForeColorBrush}" />
+        </Style>
+
+        <Style Selector = "TextBlock">
+            <Setter Property = "Foreground" Value = "{StaticResource DefaultForeColorBrush}" />
+        </Style>
+
+        <Style Selector = "Button">
+            <Setter Property = "Background" Value = "{StaticResource InlineBackColorBrush}" />
+            <Setter Property = "Foreground" Value = "{StaticResource DefaultForeColorBrush}" />
+            <Setter Property = "BorderBrush" Value = "{StaticResource DefaultBorderColorBrush}" />
+            <Setter Property = "BorderThickness" Value = "1" />
+            <Setter Property = "CornerRadius" Value = "5" />
+            <Setter Property = "Padding" Value = "11,6" />
+        </Style>
+        <Style Selector = "Button:pointerover /template/ ContentPresenter">
+            <Setter Property = "Background" Value = "{StaticResource LightBackColorBrush}" />
+            <Setter Property = "BorderBrush" Value = "{StaticResource SelectedBackColorBrush}" />
+        </Style>
+        <Style Selector = "Button:pressed /template/ ContentPresenter">
+            <Setter Property = "Background" Value = "{StaticResource DarkerSelectedBackColorBrush}" />
+        </Style>
+        <Style Selector = "Button:disabled /template/ ContentPresenter">
+            <Setter Property = "Opacity" Value = "0.45" />
+        </Style>
+
+        <Style Selector = "Button.accent">
+            <Setter Property = "Background" Value = "{StaticResource BlueAccentColorBrush}" />
+            <Setter Property = "BorderBrush" Value = "{StaticResource SelectedControlBorderColorBrush}" />
+            <Setter Property = "Foreground" Value = "#FFFFFF" />
+            <Setter Property = "FontWeight" Value = "SemiBold" />
+        </Style>
+        <Style Selector = "Button.accent:pointerover /template/ ContentPresenter">
+            <Setter Property = "Background" Value = "#4883f5" />
+            <Setter Property = "BorderBrush" Value = "#6094f8" />
+        </Style>
+        <Style Selector = "Button.accent:pressed /template/ ContentPresenter">
+            <Setter Property = "Background" Value = "{StaticResource BlueSelectionBackColorBrush}" />
+        </Style>
+
+        <Style Selector = "ToggleButton.modeSwitch">
+            <Setter Property = "Background" Value = "Transparent" />
+            <Setter Property = "Foreground" Value = "{StaticResource LightForeColorBrush}" />
+            <Setter Property = "BorderThickness" Value = "0" />
+            <Setter Property = "CornerRadius" Value = "5" />
+            <Setter Property = "Padding" Value = "16,6" />
+            <Setter Property = "FontWeight" Value = "SemiBold" />
+        </Style>
+        <Style Selector = "ToggleButton.modeSwitch:pointerover /template/ ContentPresenter">
+            <Setter Property = "Background" Value = "{StaticResource InlineBackColorBrush}" />
+            <Setter Property = "Foreground" Value = "{StaticResource DefaultForeColorBrush}" />
+        </Style>
+        <Style Selector = "ToggleButton.modeSwitch:checked /template/ ContentPresenter">
+            <Setter Property = "Background" Value = "{StaticResource BlueSelectionBackColorBrush}" />
+            <Setter Property = "BorderBrush" Value = "{StaticResource SelectedControlBorderColorBrush}" />
+            <Setter Property = "BorderThickness" Value = "1" />
+            <Setter Property = "Foreground" Value = "#FFFFFF" />
+        </Style>
+
+        <Style Selector = "ToggleButton.toolToggle">
+            <Setter Property = "Background" Value = "{StaticResource InlineBackColorBrush}" />
+            <Setter Property = "Foreground" Value = "{StaticResource LightForeColorBrush}" />
+            <Setter Property = "BorderBrush" Value = "{StaticResource DefaultBorderColorBrush}" />
+            <Setter Property = "BorderThickness" Value = "1" />
+            <Setter Property = "CornerRadius" Value = "5" />
+            <Setter Property = "Padding" Value = "10,6" />
+        </Style>
+        <Style Selector = "ToggleButton.toolToggle:checked /template/ ContentPresenter">
+            <Setter Property = "Background" Value = "{StaticResource BlueSelectionBackColorBrush}" />
+            <Setter Property = "BorderBrush" Value = "{StaticResource SelectedControlBorderColorBrush}" />
+            <Setter Property = "Foreground" Value = "#FFFFFF" />
+        </Style>
+
+        <Style Selector = "ComboBox, TextBox">
+            <Setter Property = "Background" Value = "{StaticResource InlineBackColorBrush}" />
+            <Setter Property = "Foreground" Value = "{StaticResource DefaultForeColorBrush}" />
+            <Setter Property = "BorderBrush" Value = "{StaticResource DefaultBorderColorBrush}" />
+            <Setter Property = "CornerRadius" Value = "5" />
+        </Style>
+
+        <Style Selector = "TabItem">
+            <Setter Property = "Foreground" Value = "{StaticResource LightGrayAccentColorBrush}" />
+            <Setter Property = "FontSize" Value = "13" />
+        </Style>
+        <Style Selector = "TabItem:selected">
+            <Setter Property = "Foreground" Value = "{StaticResource DefaultForeColorBrush}" />
+        </Style>
+
+        <Style Selector = "ListBoxItem:selected /template/ ContentPresenter">
+            <Setter Property = "Background" Value = "{StaticResource BlueSelectionBackColorBrush}" />
+        </Style>
+        <Style Selector = "ListBoxItem:pointerover /template/ ContentPresenter">
+            <Setter Property = "Background" Value = "{StaticResource LightBackColorBrush}" />
+        </Style>
     </Application.Styles>
 </Application>

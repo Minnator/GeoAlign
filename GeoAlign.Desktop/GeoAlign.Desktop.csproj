@@ -5,7 +5,6 @@
         <LangVersion>15</LangVersion>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
-        <PublishAot>true</PublishAot>
         <InvariantGlobalization>true</InvariantGlobalization>
         <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
         <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
@@ -16,49 +15,22 @@
         <PackageReference Include="Avalonia.Desktop" Version="11.2.5"/>
         <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.5"/>
         <PackageReference Include="Avalonia.Fonts.Inter" Version="11.2.5"/>
+        <PackageReference Include="Tmds.DBus.Protocol" Version="0.21.3"/>
     </ItemGroup>
 
     <ItemGroup>
         <ProjectReference Include="..\GeoAlign.Core\GeoAlign.Core.csproj"/>
     </ItemGroup>
 
-    <!-- Copy native PROJ database alongside the binary -->
-    <ItemGroup>
-        <Content Include="proj_data\**\*">
-            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-        </Content>
-    </ItemGroup>
-    <ItemGroup>
-      <Folder Include="native\linux-x64\" />
-      <Folder Include="native\osx-arm64\" />
-      <Folder Include="proj_data\" />
-    </ItemGroup>
+    <Import Project="..\NativeLibraries.targets"/>
 
-    <ItemGroup>
-        <Content Include="proj_data\**\*">
-            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-            <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-        </Content>
-
-        <Content Include="native\win-x64\*"
-                 Condition="'$(RuntimeIdentifier)' == 'win-x64' OR ('$(RuntimeIdentifier)' == '' AND $([MSBuild]::IsOSPlatform('Windows')))">
-            <Link>%(Filename)%(Extension)</Link>
-            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-            <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-        </Content>
-
-        <Content Include="native\linux-x64\*"
-                 Condition="'$(RuntimeIdentifier)' == 'linux-x64' OR ('$(RuntimeIdentifier)' == '' AND $([MSBuild]::IsOSPlatform('Linux')))">
-            <Link>%(Filename)%(Extension)</Link>
-            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-            <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-        </Content>
-
-        <Content Include="native\osx-arm64\*"
-                 Condition="'$(RuntimeIdentifier)' == 'osx-arm64' OR ('$(RuntimeIdentifier)' == '' AND $([MSBuild]::IsOSPlatform('OSX')))">
-            <Link>%(Filename)%(Extension)</Link>
-            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-            <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-        </Content>
-    </ItemGroup>
+    <Target Name="TrimUnusedGdalData" AfterTargets="ComputeFilesToPublish">
+        <ItemGroup>
+            <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                                   Condition="$([System.String]::new('%(Filename)').StartsWith('grib2_'))
+                or '%(Extension)' == '.gfs'
+                or '%(Extension)' == '.xsd'
+                or '%(Extension)' == '.svg'"/>
+        </ItemGroup>
+    </Target>
 </Project>
