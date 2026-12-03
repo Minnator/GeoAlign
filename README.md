@@ -13,6 +13,25 @@ reprojection and geometric alignment of spatial datasets.
 - Import and export of spatial datasets
 - Cross-platform desktop interface using Avalonia UI
 
+## Transformation Modes
+
+| Mode | Reprojection | Alignment | Control Points Required |
+|---|---|---|---|
+| Reprojection only | Yes | No | No |
+| Alignment only | No | Yes | Yes |
+| Combined | Yes | Yes | Yes |
+
+Combined transformations apply CRS reprojection before
+geometric alignment.
+
+Changing transformation settings or control point selection
+invalidates previously calculated results.
+
+RMSE and residuals are available for alignment modes.
+
+For certain CRS changes, export is currently restricted to CSV
+to avoid inconsistent spatial reference metadata.
+
 ## Target Platforms
 
 | Operating System | Architecture | Runtime Identifier |

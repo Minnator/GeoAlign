@@ -26,7 +26,10 @@
                     </Grid>
                 </Border>
 
-                <Border Grid.Column = "2" Background = "#2B2D30" BorderBrush = "#3F4247" BorderThickness = "1"
+                <Border Grid.Column = "2" IsEnabled="{Binding RequiresAlignment}"
+                        Background = "#2B2D30"
+                        BorderBrush = "#3F4247"
+                        BorderThickness = "1"
                         CornerRadius = "6" Padding = "12">
                     <Grid ColumnDefinitions = "*,Auto">
                         <StackPanel Spacing = "2" VerticalAlignment = "Center">
@@ -44,40 +47,121 @@
             </Grid>
 
             <!-- Transformation & Projection Toolbar -->
-            <Border Background = "#2B2D30" BorderBrush = "#3F4247" BorderThickness = "1" CornerRadius = "6"
-                    Padding = "12">
-                <StackPanel Spacing = "8">
-                    <Grid ColumnDefinitions = "Auto,*,Auto">
-                        <StackPanel Orientation = "Horizontal" Spacing = "10" VerticalAlignment = "Center">
-                            <TextBlock Text = "{Binding Loc.ModelLabel}" VerticalAlignment = "Center"
-                                       Foreground = "#C5CAD3" />
-                            <ComboBox ItemsSource = "{Binding Models}" SelectedItem = "{Binding SelectedModel}"
-                                      Width = "120" ToolTip.Tip = "{Binding Loc.TipModel}" />
+            <Border Background="#2B2D30"
+                    BorderBrush="#3F4247"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="12">
 
-                            <TextBlock Text = "{Binding Loc.SourceCrsLabel}" VerticalAlignment = "Center"
-                                       Margin = "6,0,0,0" Foreground = "#C5CAD3" />
-                            <ComboBox ItemsSource = "{Binding CommonCrs}" SelectedItem = "{Binding SourceCrs}"
-                                      Width = "120" ToolTip.Tip = "{Binding Loc.TipSourceCrs}" />
+                <StackPanel Spacing="10">
 
-                            <TextBlock Text = "{Binding Loc.TargetCrsLabel}" VerticalAlignment = "Center"
-                                       Margin = "6,0,0,0" Foreground = "#C5CAD3" />
-                            <ComboBox ItemsSource = "{Binding CommonCrs}" SelectedItem = "{Binding TargetCrs}"
-                                      Width = "120" ToolTip.Tip = "{Binding Loc.TipTargetCrs}" />
+                    <Grid ColumnDefinitions="*,Auto">
+
+                        <StackPanel Orientation="Horizontal"
+                                    Spacing="10"
+                                    VerticalAlignment="Center">
+
+                            <TextBlock Text="{Binding Loc.ModeLabel}"
+                                    VerticalAlignment="Center"
+                                    Foreground="#C5CAD3" />
+
+                            <ComboBox ItemsSource="{Binding ModeOptions}"
+                                    SelectedItem="{Binding SelectedModeOption, Mode=TwoWay}"
+                                    Width="230"
+                                    ToolTip.Tip="{Binding Loc.TipMode}">
+
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:TransformationModeOption">
+                                        <TextBlock Text="{Binding Label}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+
+                            </ComboBox>
+
                         </StackPanel>
 
-                        <StackPanel Grid.Column = "2" Orientation = "Horizontal" Spacing = "8">
-                            <ComboBox ItemsSource = "{Binding Languages}" SelectedItem = "{Binding Loc.Language}"
-                                      Width = "100" VerticalAlignment = "Center" />
-                            <Button Content = "{Binding Loc.Help}" Click = "OnHelpClick" />
-                            <Button Content = "{Binding Loc.Calculate}" Click = "OnCalculateClick" Classes = "accent"
-                                    ToolTip.Tip = "{Binding Loc.TipCalculate}" />
-                            <Button Content = "{Binding Loc.Export}" Click = "OnExportClick"
-                                    ToolTip.Tip = "{Binding Loc.TipExport}" />
+                        <StackPanel Grid.Column="1"
+                                    Orientation="Horizontal"
+                                    Spacing="8">
+
+                            <ComboBox ItemsSource="{Binding Languages}"
+                                    SelectedItem="{Binding Loc.Language}"
+                                    Width="100"
+                                    VerticalAlignment="Center" />
+
+                            <Button Content="{Binding Loc.Help}"
+                                    Click="OnHelpClick" />
+
+                            <Button Content="{Binding Loc.Calculate}"
+                                    Click="OnCalculateClick"
+                                    Classes="accent"
+                                    ToolTip.Tip="{Binding Loc.TipCalculate}" />
+
+                            <Button Content="{Binding Loc.Export}"
+                                    Click="OnExportClick"
+                                    ToolTip.Tip="{Binding Loc.TipExport}" />
+
                         </StackPanel>
+
                     </Grid>
 
-                    <TextBlock Text = "{Binding ModelDescription}" FontSize = "12" Foreground = "#9DA3AE"
-                               TextWrapping = "Wrap" />
+                    <WrapPanel Orientation="Horizontal">
+
+                        <StackPanel Orientation="Horizontal"
+                                    Spacing="10"
+                                    Margin="0,0,16,6"
+                                    IsEnabled="{Binding RequiresAlignment}">
+
+                            <TextBlock Text="{Binding Loc.ModelLabel}"
+                                    VerticalAlignment="Center"
+                                    Foreground="#C5CAD3" />
+
+                            <ComboBox ItemsSource="{Binding Models}"
+                                    SelectedItem="{Binding SelectedModel}"
+                                    Width="120"
+                                    ToolTip.Tip="{Binding Loc.TipModel}" />
+
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal"
+                                    Spacing="10"
+                                    Margin="0,0,16,6"
+                                    IsEnabled="{Binding RequiresReprojection}">
+
+                            <TextBlock Text="{Binding Loc.SourceCrsLabel}"
+                                    VerticalAlignment="Center"
+                                    Foreground="#C5CAD3" />
+
+                            <ComboBox ItemsSource="{Binding CommonCrs}"
+                                    SelectedItem="{Binding SourceCrs}"
+                                    Width="120"
+                                    ToolTip.Tip="{Binding Loc.TipSourceCrs}" />
+
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal"
+                                    Spacing="10"
+                                    Margin="0,0,0,6"
+                                    IsEnabled="{Binding RequiresReprojection}">
+
+                            <TextBlock Text="{Binding Loc.TargetCrsLabel}"
+                                    VerticalAlignment="Center"
+                                    Foreground="#C5CAD3" />
+
+                            <ComboBox ItemsSource="{Binding CommonCrs}"
+                                    SelectedItem="{Binding TargetCrs}"
+                                    Width="120"
+                                    ToolTip.Tip="{Binding Loc.TipTargetCrs}" />
+
+                        </StackPanel>
+
+                    </WrapPanel>
+
+                    <TextBlock Text="{Binding ModelDescription}"
+                            FontSize="12"
+                            Foreground="#9DA3AE"
+                            TextWrapping="Wrap" />
+
                 </StackPanel>
             </Border>
         </StackPanel>
@@ -86,14 +170,13 @@
                 CornerRadius = "6" Padding = "12,8" Margin = "0,12,0,0">
             <Grid ColumnDefinitions = "*,Auto">
                 <TextBlock Text = "{Binding StatusText}" VerticalAlignment = "Center" Foreground = "#C5CAD3" />
-                <TextBlock Grid.Column = "1" Text = "{Binding RmseText}" FontWeight = "SemiBold"
+                <TextBlock Grid.Column = "1" Text = "{Binding RmseText}" IsVisible="{Binding RequiresAlignment}" FontWeight = "SemiBold"
                            VerticalAlignment = "Center" ToolTip.Tip = "{Binding Loc.TipRmse}" />
             </Grid>
         </Border>
 
         <!-- Fix Point Table -->
-        <Border Background = "#25272A" BorderBrush = "#3F4247" BorderThickness = "1" CornerRadius = "6"
-                ClipToBounds = "True">
+        <Border IsEnabled="{Binding RequiresAlignment}" Background = "#25272A" BorderBrush = "#3F4247" BorderThickness = "1" CornerRadius = "6" ClipToBounds = "True">
             <DockPanel>
                 <!-- Header Row -->
                 <Grid DockPanel.Dock = "Top" Background = "#2B2D30" Margin = "0"

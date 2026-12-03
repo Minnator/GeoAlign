@@ -45,26 +45,122 @@ public sealed class FixPointRow : INotifyPropertyChanged
 
    public event PropertyChangedEventHandler? PropertyChanged;
 
-   private void OnPropertyChanged([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new(name));
+   private void OnPropertyChanged(
+       [CallerMemberName] string? name = null)
+       => PropertyChanged?.Invoke(this, new(name));
+}
+
+public sealed class TransformationModeOption : INotifyPropertyChanged
+{
+   private readonly LocStrings _loc;
+
+   public TransformationMode Mode { get; }
+
+   public string Label => _loc.GetModeLabel(Mode);
+
+   public TransformationModeOption(
+       TransformationMode mode,
+       LocStrings loc)
+   {
+      Mode = mode;
+      _loc = loc;
+   }
+
+   public void RefreshLabel()
+   {
+      PropertyChanged?.Invoke(
+          this, new PropertyChangedEventArgs(nameof(Label)));
+   }
+
+   public event PropertyChangedEventHandler? PropertyChanged;
 }
 
 public sealed class MainViewModel : INotifyPropertyChanged
 {
    public ObservableCollection<FixPointRow> FixPoints { get; } = [];
 
-   public TransformModel[] Models { get; } = [TransformModel.Rigid, TransformModel.Helmert, TransformModel.Affine];
+   public TransformModel[] Models { get; } =
+   [
+       TransformModel.Rigid,
+        TransformModel.Helmert,
+        TransformModel.Affine
+   ];
 
-   public string[] CommonCrs { get; } = ["None", "EPSG:4326", "EPSG:25832", "EPSG:25833", "EPSG:3857", "EPSG:32632"];
-   
+   public string[] CommonCrs { get; } =
+   [
+       "None",
+        "EPSG:4326",
+        "EPSG:25832",
+        "EPSG:25833",
+        "EPSG:3857",
+        "EPSG:32632"
+   ];
+
    public LocStrings Loc { get; } = new();
-   public AppLanguage[] Languages { get; } = [AppLanguage.English, AppLanguage.Deutsch];
+
+   public AppLanguage[] Languages { get; } =
+   [
+       AppLanguage.English,
+        AppLanguage.Deutsch
+   ];
+
+   private TransformationModeOption _selectedModeOption;
+
+   public TransformationModeOption[] ModeOptions { get; }
 
    public MainViewModel()
    {
-      Loc.PropertyChanged += (_, _) => OnPropertyChanged(nameof(ModelDescription));
+      ModeOptions =
+      [
+          new(TransformationMode.ReprojectionOnly, Loc),
+            new(TransformationMode.AlignmentOnly, Loc),
+            new(TransformationMode.Combined, Loc)
+      ];
+
+      _selectedModeOption = ModeOptions[1];
+
+      Loc.PropertyChanged += (_, _) =>
+      {
+         foreach (var option in ModeOptions)
+            option.RefreshLabel();
+
+         OnPropertyChanged(nameof(ModelDescription));
+      };
    }
 
-   public string ModelDescription => Loc.GetModelDescription(SelectedModel);
+   public TransformationModeOption SelectedModeOption
+   {
+      get => _selectedModeOption;
+      set
+      {
+         if (value is null || _selectedModeOption == value)
+            return;
+
+         _selectedModeOption = value;
+
+         OnPropertyChanged();
+         OnPropertyChanged(nameof(SelectedMode));
+         OnPropertyChanged(nameof(RequiresReprojection));
+         OnPropertyChanged(nameof(RequiresAlignment));
+         OnPropertyChanged(nameof(ModelDescription));
+      }
+   }
+
+   public TransformationMode SelectedMode =>
+       SelectedModeOption.Mode;
+
+   public bool RequiresReprojection =>
+       SelectedMode is TransformationMode.ReprojectionOnly
+           or TransformationMode.Combined;
+
+   public bool RequiresAlignment =>
+       SelectedMode is TransformationMode.AlignmentOnly
+           or TransformationMode.Combined;
+
+   public string ModelDescription =>
+       RequiresAlignment
+           ? Loc.GetModelDescription(SelectedModel)
+           : Loc.ReprojectionDescription;
 
    public string SourceFileName
    {
