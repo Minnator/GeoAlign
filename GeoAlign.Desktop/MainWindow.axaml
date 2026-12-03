@@ -1,6 +1,6 @@
-﻿<Window xmlns = "https://github.com/avaloniaui" xmlns:x = "http://schemas.microsoft.com/winfx/2006/xaml"
+<Window xmlns = "https://github.com/avaloniaui" xmlns:x = "http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm = "using:GeoAlign.Desktop" x:Class = "GeoAlign.Desktop.MainWindow" x:DataType = "vm:MainViewModel"
-        Title = "{Binding Loc.WindowTitle}" Width = "980" Height = "660" MinWidth = "820" MinHeight = "500"
+        Title = "{Binding Loc.WindowTitle}" Width = "1050" Height = "700" MinWidth = "820" MinHeight = "500"
         Background = "#1E1F22">
 
     <DockPanel Margin = "18" LastChildFill = "True">
@@ -26,10 +26,7 @@
                     </Grid>
                 </Border>
 
-                <Border Grid.Column = "2" IsEnabled="{Binding RequiresAlignment}"
-                        Background = "#2B2D30"
-                        BorderBrush = "#3F4247"
-                        BorderThickness = "1"
+                <Border Grid.Column = "2" IsEnabled="{Binding RequiresAlignment}" Background = "#2B2D30" BorderBrush = "#3F4247" BorderThickness = "1"
                         CornerRadius = "6" Padding = "12">
                     <Grid ColumnDefinitions = "*,Auto">
                         <StackPanel Spacing = "2" VerticalAlignment = "Center">
@@ -47,121 +44,44 @@
             </Grid>
 
             <!-- Transformation & Projection Toolbar -->
-            <Border Background="#2B2D30"
-                    BorderBrush="#3F4247"
-                    BorderThickness="1"
-                    CornerRadius="6"
-                    Padding="12">
-
-                <StackPanel Spacing="10">
-
+            <Border Background = "#2B2D30" BorderBrush = "#3F4247" BorderThickness = "1" CornerRadius = "6"
+                    Padding = "12">
+                <StackPanel Spacing = "8">
                     <Grid ColumnDefinitions="*,Auto">
-
-                        <StackPanel Orientation="Horizontal"
-                                    Spacing="10"
-                                    VerticalAlignment="Center">
-
-                            <TextBlock Text="{Binding Loc.ModeLabel}"
-                                    VerticalAlignment="Center"
-                                    Foreground="#C5CAD3" />
-
-                            <ComboBox ItemsSource="{Binding ModeOptions}"
-                                    SelectedItem="{Binding SelectedModeOption, Mode=TwoWay}"
-                                    Width="230"
-                                    ToolTip.Tip="{Binding Loc.TipMode}">
-
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Loc.ModeLabel}" VerticalAlignment="Center" Foreground="#C5CAD3"/>
+                            <ComboBox ItemsSource="{Binding ModeOptions}" SelectedItem="{Binding SelectedModeOption, Mode=TwoWay}"
+                                      Width="215" ToolTip.Tip="{Binding Loc.TipMode}">
                                 <ComboBox.ItemTemplate>
                                     <DataTemplate x:DataType="vm:TransformationModeOption">
-                                        <TextBlock Text="{Binding Label}" />
+                                        <TextBlock Text="{Binding Label}"/>
                                     </DataTemplate>
                                 </ComboBox.ItemTemplate>
-
                             </ComboBox>
-
+                            <TextBlock Text="{Binding Loc.ModelLabel}" IsEnabled="{Binding RequiresAlignment}" VerticalAlignment="Center" Foreground="#C5CAD3"/>
+                            <ComboBox ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedModel, Mode=TwoWay}"
+                                      IsEnabled="{Binding RequiresAlignment}" Width="110" ToolTip.Tip="{Binding Loc.TipModel}"/>
                         </StackPanel>
-
-                        <StackPanel Grid.Column="1"
-                                    Orientation="Horizontal"
-                                    Spacing="8">
-
-                            <ComboBox ItemsSource="{Binding Languages}"
-                                    SelectedItem="{Binding Loc.Language}"
-                                    Width="100"
-                                    VerticalAlignment="Center" />
-
-                            <Button Content="{Binding Loc.Help}"
-                                    Click="OnHelpClick" />
-
-                            <Button Content="{Binding Loc.Calculate}"
-                                    Click="OnCalculateClick"
-                                    Classes="accent"
-                                    ToolTip.Tip="{Binding Loc.TipCalculate}" />
-
-                            <Button Content="{Binding Loc.Export}"
-                                    Click="OnExportClick"
-                                    ToolTip.Tip="{Binding Loc.TipExport}" />
-
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                            <ComboBox ItemsSource="{Binding Languages}" SelectedItem="{Binding Loc.Language, Mode=TwoWay}" Width="100"/>
+                            <Button Content="{Binding Loc.Help}" Click="OnHelpClick"/>
                         </StackPanel>
-
+                    </Grid>
+                    <Grid ColumnDefinitions="*,Auto">
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" IsEnabled="{Binding RequiresReprojection}">
+                            <TextBlock Text="{Binding Loc.SourceCrsLabel}" VerticalAlignment="Center" Foreground="#C5CAD3"/>
+                            <ComboBox ItemsSource="{Binding CommonCrs}" SelectedItem="{Binding SourceCrs, Mode=TwoWay}" Width="125" ToolTip.Tip="{Binding Loc.TipSourceCrs}"/>
+                            <TextBlock Text="{Binding Loc.TargetCrsLabel}" VerticalAlignment="Center" Foreground="#C5CAD3"/>
+                            <ComboBox ItemsSource="{Binding CommonCrs}" SelectedItem="{Binding TargetCrs, Mode=TwoWay}" Width="125" ToolTip.Tip="{Binding Loc.TipTargetCrs}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                            <Button Content="{Binding Loc.Calculate}" Click="OnCalculateClick" Classes="accent" ToolTip.Tip="{Binding Loc.TipCalculate}"/>
+                            <Button Content="{Binding Loc.Export}" Click="OnExportClick" ToolTip.Tip="{Binding Loc.TipExport}"/>
+                        </StackPanel>
                     </Grid>
 
-                    <WrapPanel Orientation="Horizontal">
-
-                        <StackPanel Orientation="Horizontal"
-                                    Spacing="10"
-                                    Margin="0,0,16,6"
-                                    IsEnabled="{Binding RequiresAlignment}">
-
-                            <TextBlock Text="{Binding Loc.ModelLabel}"
-                                    VerticalAlignment="Center"
-                                    Foreground="#C5CAD3" />
-
-                            <ComboBox ItemsSource="{Binding Models}"
-                                    SelectedItem="{Binding SelectedModel}"
-                                    Width="120"
-                                    ToolTip.Tip="{Binding Loc.TipModel}" />
-
-                        </StackPanel>
-
-                        <StackPanel Orientation="Horizontal"
-                                    Spacing="10"
-                                    Margin="0,0,16,6"
-                                    IsEnabled="{Binding RequiresReprojection}">
-
-                            <TextBlock Text="{Binding Loc.SourceCrsLabel}"
-                                    VerticalAlignment="Center"
-                                    Foreground="#C5CAD3" />
-
-                            <ComboBox ItemsSource="{Binding CommonCrs}"
-                                    SelectedItem="{Binding SourceCrs}"
-                                    Width="120"
-                                    ToolTip.Tip="{Binding Loc.TipSourceCrs}" />
-
-                        </StackPanel>
-
-                        <StackPanel Orientation="Horizontal"
-                                    Spacing="10"
-                                    Margin="0,0,0,6"
-                                    IsEnabled="{Binding RequiresReprojection}">
-
-                            <TextBlock Text="{Binding Loc.TargetCrsLabel}"
-                                    VerticalAlignment="Center"
-                                    Foreground="#C5CAD3" />
-
-                            <ComboBox ItemsSource="{Binding CommonCrs}"
-                                    SelectedItem="{Binding TargetCrs}"
-                                    Width="120"
-                                    ToolTip.Tip="{Binding Loc.TipTargetCrs}" />
-
-                        </StackPanel>
-
-                    </WrapPanel>
-
-                    <TextBlock Text="{Binding ModelDescription}"
-                            FontSize="12"
-                            Foreground="#9DA3AE"
-                            TextWrapping="Wrap" />
-
+                    <TextBlock Text = "{Binding ModelDescription}" FontSize = "12" Foreground = "#9DA3AE"
+                               TextWrapping = "Wrap" />
                 </StackPanel>
             </Border>
         </StackPanel>
@@ -175,62 +95,73 @@
             </Grid>
         </Border>
 
-        <!-- Fix Point Table -->
-        <Border IsEnabled="{Binding RequiresAlignment}" Background = "#25272A" BorderBrush = "#3F4247" BorderThickness = "1" CornerRadius = "6" ClipToBounds = "True">
-            <DockPanel>
-                <!-- Header Row -->
-                <Grid DockPanel.Dock = "Top" Background = "#2B2D30" Margin = "0"
-                      ColumnDefinitions = "56,120,*,*,*,*,110">
-                    <TextBlock Grid.Column = "0" Text = "{Binding Loc.UseLabel}" FontWeight = "SemiBold"
-                               Margin = "12,10,6,10" ToolTip.Tip = "{Binding Loc.TipUsePoint}" />
-                    <TextBlock Grid.Column = "1" Text = "{Binding Loc.PointIdLabel}" FontWeight = "SemiBold"
-                               Margin = "6,10" />
-                    <TextBlock Grid.Column = "2" Text = "{Binding Loc.SourceXLabel}" FontWeight = "SemiBold"
-                               TextAlignment = "Right" Margin = "6,10" />
-                    <TextBlock Grid.Column = "3" Text = "{Binding Loc.SourceYLabel}" FontWeight = "SemiBold"
-                               TextAlignment = "Right" Margin = "6,10" />
-                    <TextBlock Grid.Column = "4" Text = "{Binding Loc.TargetXLabel}" FontWeight = "SemiBold"
-                               TextAlignment = "Right" Margin = "6,10" />
-                    <TextBlock Grid.Column = "5" Text = "{Binding Loc.TargetYLabel}" FontWeight = "SemiBold"
-                               TextAlignment = "Right" Margin = "6,10" />
-                    <TextBlock Grid.Column = "6" Text = "{Binding Loc.ResidualLabel}" FontWeight = "SemiBold"
-                               TextAlignment = "Right" Margin = "6,10,14,10" ToolTip.Tip = "{Binding Loc.TipResidual}" />
-                </Grid>
-
-                <ScrollViewer>
-                    <ItemsControl ItemsSource = "{Binding FixPoints}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType = "vm:FixPointRow">
-                                <Border BorderBrush = "#32353A" BorderThickness = "0,1,0,0">
-                                    <Grid ColumnDefinitions = "56,120,*,*,*,*,110">
-                                        <CheckBox Grid.Column = "0" IsChecked = "{Binding IsEnabled}"
-                                                  Margin = "12,4,6,4" VerticalAlignment = "Center" />
-                                        <TextBlock Grid.Column = "1" Text = "{Binding Id}" VerticalAlignment = "Center"
-                                                   Margin = "6,6" FontWeight = "Medium" />
-                                        <TextBlock Grid.Column = "2" Text = "{Binding SourceX, StringFormat={}{0:F3}}"
-                                                   TextAlignment = "Right" VerticalAlignment = "Center" Margin = "6,6"
-                                                   FontFamily = "Consolas, Menlo, monospace" />
-                                        <TextBlock Grid.Column = "3" Text = "{Binding SourceY, StringFormat={}{0:F3}}"
-                                                   TextAlignment = "Right" VerticalAlignment = "Center" Margin = "6,6"
-                                                   FontFamily = "Consolas, Menlo, monospace" />
-                                        <TextBlock Grid.Column = "4" Text = "{Binding TargetX, StringFormat={}{0:F3}}"
-                                                   TextAlignment = "Right" VerticalAlignment = "Center" Margin = "6,6"
-                                                   FontFamily = "Consolas, Menlo, monospace" />
-                                        <TextBlock Grid.Column = "5" Text = "{Binding TargetY, StringFormat={}{0:F3}}"
-                                                   TextAlignment = "Right" VerticalAlignment = "Center" Margin = "6,6"
-                                                   FontFamily = "Consolas, Menlo, monospace" />
-                                        <TextBlock Grid.Column = "6" Text = "{Binding Residual, StringFormat={}{0:F4}}"
-                                                   TextAlignment = "Right" VerticalAlignment = "Center"
-                                                   Margin = "6,6,14,6" FontFamily = "Consolas, Menlo, monospace"
-                                                   FontWeight = "SemiBold" />
+        <!-- One point table and one graphic; both share the same result snapshot. -->
+        <TabControl SelectedIndex="0">
+            <TabItem Header="{Binding PointsTabLabel}">
+                <Border Background="#25272A" BorderBrush="#3F4247" BorderThickness="1" CornerRadius="6" ClipToBounds="True">
+                    <Grid>
+                    <DockPanel IsVisible="{Binding RequiresAlignment}">
+                        <Grid DockPanel.Dock="Top" ColumnDefinitions="48,110,*,*,*,105" Background="#2B2D30" Margin="0,0,14,0">
+                            <TextBlock Grid.Column="0" Text="{Binding Loc.UseLabel}" Margin="8,10" FontWeight="SemiBold" />
+                            <TextBlock Grid.Column="1" Text="{Binding Loc.PointIdLabel}" Margin="8,10" FontWeight="SemiBold" />
+                            <TextBlock Grid.Column="2" Text="{Binding OriginalLabel}" Margin="8,10" FontWeight="SemiBold" TextAlignment="Right" />
+                            <TextBlock Grid.Column="3" Text="{Binding TransformedLabel}" Margin="8,10" FontWeight="SemiBold" TextAlignment="Right" />
+                            <TextBlock Grid.Column="4" Text="{Binding ReferenceLabel}" Margin="8,10" FontWeight="SemiBold" TextAlignment="Right" />
+                            <TextBlock Grid.Column="5" Text="{Binding Loc.ResidualLabel}" Margin="8,10" FontWeight="SemiBold" TextAlignment="Right" />
+                        </Grid>
+                        <ListBox ItemsSource="{Binding PointRows}" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.Styles>
+                                <Style Selector="ListBoxItem">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                    <Setter Property="Padding" Value="0" />
+                                </Style>
+                            </ListBox.Styles>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PointRow">
+                                    <Grid ColumnDefinitions="48,110,*,*,*,105" MinHeight="42">
+                                        <CheckBox Grid.Column="0" IsVisible="{Binding IsControlPoint}" IsChecked="{Binding IsEnabled, Mode=TwoWay}" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="{Binding Id}" Margin="8,6" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Grid.Column="2" Text="{Binding OriginalText}" Margin="8,6" VerticalAlignment="Center" TextAlignment="Right" FontFamily="Consolas, Menlo, monospace" FontSize="12" />
+                                        <TextBlock Grid.Column="3" Text="{Binding TransformedText}" Margin="8,6" VerticalAlignment="Center" TextAlignment="Right" FontFamily="Consolas, Menlo, monospace" FontSize="12" />
+                                        <TextBlock Grid.Column="4" Text="{Binding ReferenceText}" Margin="8,6" VerticalAlignment="Center" TextAlignment="Right" FontFamily="Consolas, Menlo, monospace" FontSize="12" />
+                                        <TextBlock Grid.Column="5" Text="{Binding ResidualText}" Margin="8,6" VerticalAlignment="Center" TextAlignment="Right" FontFamily="Consolas, Menlo, monospace" FontSize="12" />
                                     </Grid>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
-            </DockPanel>
-        </Border>
-
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                    <DockPanel IsVisible="{Binding IsReprojectionOnly}">
+                        <Grid DockPanel.Dock="Top" ColumnDefinitions="135,*,*" Background="#2B2D30" Margin="0,0,14,0">
+                            <TextBlock Grid.Column="0" Text="{Binding Loc.PointIdLabel}" Margin="8,10" FontWeight="SemiBold" />
+                            <TextBlock Grid.Column="1" Text="{Binding OriginalLabel}" Margin="8,10" FontWeight="SemiBold" TextAlignment="Right" />
+                            <TextBlock Grid.Column="2" Text="{Binding TransformedLabel}" Margin="8,10" FontWeight="SemiBold" TextAlignment="Right" />
+                        </Grid>
+                        <ListBox ItemsSource="{Binding PointRows}" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.Styles>
+                                <Style Selector="ListBoxItem">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                    <Setter Property="Padding" Value="0" />
+                                </Style>
+                            </ListBox.Styles>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PointRow">
+                                    <Grid ColumnDefinitions="135,*,*" MinHeight="42">
+                                        <TextBlock Grid.Column="0" Text="{Binding Id}" Margin="8,6" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Grid.Column="1" Text="{Binding OriginalText}" Margin="8,6" VerticalAlignment="Center" TextAlignment="Right" FontFamily="Consolas, Menlo, monospace" FontSize="12" />
+                                        <TextBlock Grid.Column="2" Text="{Binding TransformedText}" Margin="8,6" VerticalAlignment="Center" TextAlignment="Right" FontFamily="Consolas, Menlo, monospace" FontSize="12" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                    </Grid>
+                </Border>
+            </TabItem>
+            <TabItem Header="{Binding PlotTabLabel}">
+                <Border Background="#25272A" BorderBrush="#3F4247" BorderThickness="1" CornerRadius="6" ClipToBounds="True">
+                    <vm:CoordinatePlot Result="{Binding Result}" IsGerman="{Binding IsGerman}" ClipToBounds="True" />
+                </Border>
+            </TabItem>
+        </TabControl>
     </DockPanel>
 </Window>

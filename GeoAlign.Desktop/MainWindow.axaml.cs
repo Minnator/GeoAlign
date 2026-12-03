@@ -1,6 +1,5 @@
 #region
 
-using System.Buffers;
 using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -39,17 +38,10 @@ public sealed partial class MainWindow : Window
    private List<NamedPoint> _referencePoints = [];
 
    private string? _sourceFilePath;
+   private string? _referenceFilePath;
    private string? _detectedSourceCrs;
    private string? _detectedReferenceCrs;
    private MainViewModel? _observedVm;
-   private CalculationResult? _lastCalculation;
-
-   private sealed record CalculationResult(
-       TransformationMode Mode,
-       string SourceCrs,
-       string TargetCrs,
-       Transform2D? Alignment);
-
    public MainWindow()
    {
       InitializeComponent();
@@ -86,7 +78,7 @@ public sealed partial class MainWindow : Window
       {
          _observedVm.PropertyChanged -= OnSettingsChanged;
 
-         foreach (var row in _observedVm.FixPoints)
+         foreach (var row in _observedVm.PointRows)
             row.PropertyChanged -= OnFixPointChanged;
       }
 
@@ -96,7 +88,7 @@ public sealed partial class MainWindow : Window
       {
          _observedVm.PropertyChanged += OnSettingsChanged;
 
-         foreach (var row in _observedVm.FixPoints)
+         foreach (var row in _observedVm.PointRows)
             row.PropertyChanged += OnFixPointChanged;
       }
 
@@ -121,71 +113,56 @@ public sealed partial class MainWindow : Window
        object? sender,
        PropertyChangedEventArgs e)
    {
-      if (e.PropertyName == nameof(FixPointRow.IsEnabled))
+      if (e.PropertyName == nameof(PointRow.IsEnabled))
          InvalidateCalculation();
    }
 
    private void InvalidateCalculation()
    {
-      var hadCalculation = _lastCalculation is not null;
-
-      _lastCalculation = null;
-
-      if (DataContext is not MainViewModel vm)
-         return;
-
+      if (DataContext is not MainViewModel vm) return;
+      var hadCalculation = vm.Result is not null;
+      vm.Result = null;
       vm.RmseText = "RMSE: --";
-
-      foreach (var row in vm.FixPoints)
-         row.Residual = 0;
-
+      foreach (var row in vm.PointRows)
+         row.Result = null;
       if (hadCalculation)
-      {
-         vm.StatusText =
-             "Settings changed. Run Calculate again.";
-      }
+         vm.StatusText = "Settings changed. Run Calculate again.";
    }
 
-   private void PairFixPoints()
+   private static bool SamePath(string? previous, string current) =>
+      previous is not null && string.Equals(Path.GetFullPath(previous),
+         Path.GetFullPath(current), OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+   private void PairPointRows(bool preserveSelection)
    {
-      foreach (var row in Vm.FixPoints)
+      var previous = preserveSelection
+         ? Vm.PointRows.ToDictionary(row => row.SourceIndex)
+         : new Dictionary<int, PointRow>();
+      foreach (var row in Vm.PointRows)
          row.PropertyChanged -= OnFixPointChanged;
+      Vm.PointRows.Clear();
 
-      Vm.FixPoints.Clear();
-
-      if (_sourcePoints.Count == 0 ||
-          _referencePoints.Count == 0)
-      {
-         return;
-      }
-
-      var refLookup = new Dictionary<string, Point2D>(
-          _referencePoints.Count,
-          StringComparer.OrdinalIgnoreCase);
-
+      var refLookup = new Dictionary<string, Point2D>(StringComparer.OrdinalIgnoreCase);
       foreach (var pt in _referencePoints)
          refLookup[pt.Id] = pt.Coordinates;
 
-      foreach (var src in _sourcePoints)
+      for (var i = 0; i < _sourcePoints.Count; i++)
       {
-         if (!refLookup.TryGetValue(
-             src.Id, out var tgt))
-         {
-            continue;
-         }
+         var src = _sourcePoints[i];
+         Point2D? reference = refLookup.TryGetValue(src.Id, out var tgt) ? tgt : null;
+         var enabled = true;
+         if (reference.HasValue && previous.TryGetValue(i, out var old) &&
+             old.Id == src.Id && old.Original == src.Coordinates && old.Reference == reference)
+            enabled = old.IsEnabled;
 
-         var row = new FixPointRow
+         var row = new PointRow
          {
-            Id = src.Id,
-            SourceX = src.Coordinates.X,
-            SourceY = src.Coordinates.Y,
-            TargetX = tgt.X,
-            TargetY = tgt.Y
+            SourceIndex = i, Id = src.Id, Original = src.Coordinates,
+            Reference = reference, IsEnabled = enabled
          };
-
          row.PropertyChanged += OnFixPointChanged;
-
-         Vm.FixPoints.Add(row);
+         Vm.PointRows.Add(row);
       }
    }
 
@@ -234,6 +211,7 @@ public sealed partial class MainWindow : Window
              ProjDataDir);
 
          Transform2D? alignment = null;
+         double? resultRmse = null;
 
          if (pipeline.RequiresAlignment)
          {
@@ -243,8 +221,8 @@ public sealed partial class MainWindow : Window
                    "Load a reference dataset first.");
             }
 
-            var enabledRows = Vm.FixPoints
-                .Where(row => row.IsEnabled)
+            var enabledRows = Vm.PointRows
+                .Where(row => row.IsControlPoint && row.IsEnabled)
                 .ToArray();
 
             var count = enabledRows.Length;
@@ -264,13 +242,8 @@ public sealed partial class MainWindow : Window
 
             for (var i = 0; i < count; i++)
             {
-               source[i] = new Point2D(
-                   enabledRows[i].SourceX,
-                   enabledRows[i].SourceY);
-
-               target[i] = new Point2D(
-                   enabledRows[i].TargetX,
-                   enabledRows[i].TargetY);
+               source[i] = enabledRows[i].Original;
+               target[i] = enabledRows[i].Reference!.Value;
             }
 
             var fitted = pipeline.Fit(
@@ -294,34 +267,23 @@ public sealed partial class MainWindow : Window
             }
 
             alignment = fitted;
-
-            for (var i = 0; i < count; i++)
-               enabledRows[i].Residual = residuals[i];
-
-            Vm.RmseText = $"RMSE: {rmse:F4}";
-
-            Vm.StatusText =
-                $"Solved {Vm.SelectedModel} using {count} control points.";
-         }
-         else
-         {
-            var coordinates = _sourcePoints
-                .Select(point => point.Coordinates)
-                .ToArray();
-
-            pipeline.ApplyInPlace(coordinates);
-
-            Vm.RmseText = "RMSE: --";
-
-            Vm.StatusText =
-                $"Reprojection validated for {coordinates.Length} points.";
+            resultRmse = rmse;
          }
 
-         _lastCalculation = new CalculationResult(
-             Vm.SelectedMode,
-             Vm.SourceCrs,
-             Vm.TargetCrs,
-             alignment);
+         var matches = Vm.PointRows.Where(row => row.IsControlPoint)
+             .ToDictionary(row => row.SourceIndex,
+                 row => new ControlPointMatch(row.Reference!.Value, row.IsEnabled));
+         var result = TransformationResult.Create(pipeline, _sourcePoints, matches,
+             Vm.SourceCrs, Vm.TargetCrs, _detectedSourceCrs, _detectedReferenceCrs,
+             pipeline.RequiresAlignment ? Vm.SelectedModel : null, alignment, resultRmse);
+
+         for (var i = 0; i < result.Points.Count; i++)
+            Vm.PointRows[i].Result = result.Points[i];
+         Vm.Result = result;
+         Vm.RmseText = resultRmse is double value ? $"RMSE: {value:G6}" : "RMSE: --";
+         Vm.StatusText = pipeline.RequiresAlignment
+             ? $"Solved {Vm.SelectedModel} using {result.UsedControlPoints} control points."
+             : $"Reprojection validated for {result.Points.Count} points.";
       }
       catch (Exception ex)
       {
@@ -347,13 +309,14 @@ public sealed partial class MainWindow : Window
          var points = ReadDataset(path);
          var crs = DatasetCrsDetector.Detect(path, ProjDataDir);
 
+         var sameDataset = SamePath(_sourceFilePath, path);
          _sourceFilePath = path;
          _detectedSourceCrs = crs;
          _sourcePoints = points;
          Vm.SourceCrs = Vm.AddCrsOption(crs);
 
          InvalidateCalculation();
-         PairFixPoints();
+         PairPointRows(sameDataset);
 
          Vm.SourceFileName = Path.GetFileName(path);
 
@@ -361,7 +324,7 @@ public sealed partial class MainWindow : Window
              $"{_sourcePoints.Count} points loaded | CRS: {crs ?? "unknown"}";
 
          Vm.StatusText = Vm.RequiresAlignment
-             ? $"Loaded {_sourcePoints.Count} source points. Paired {Vm.FixPoints.Count} control points."
+             ? $"Loaded {_sourcePoints.Count} source points. Paired {Vm.ControlPointCount} control points."
              : $"Loaded {_sourcePoints.Count} source points.";
       }
       catch (Exception ex)
@@ -385,12 +348,14 @@ public sealed partial class MainWindow : Window
 
          var points = ReadDataset(path);
          var crs = DatasetCrsDetector.Detect(path, ProjDataDir);
+         var sameDataset = SamePath(_referenceFilePath, path);
+         _referenceFilePath = path;
          _referencePoints = points;
          _detectedReferenceCrs = crs;
          Vm.TargetCrs = Vm.AddCrsOption(crs);
 
          InvalidateCalculation();
-         PairFixPoints();
+         PairPointRows(sameDataset);
 
          Vm.ReferenceFileName = Path.GetFileName(path);
 
@@ -398,7 +363,7 @@ public sealed partial class MainWindow : Window
              $"{_referencePoints.Count} control points loaded | CRS: {crs ?? "unknown"}";
 
          Vm.StatusText =
-             $"Loaded {_referencePoints.Count} reference points. Paired {Vm.FixPoints.Count} control points.";
+             $"Loaded {_referencePoints.Count} reference points. Paired {Vm.ControlPointCount} control points.";
       }
       catch (Exception ex)
       {
@@ -409,7 +374,7 @@ public sealed partial class MainWindow : Window
 
    private static bool CanExportOriginalFormat(
        string extension,
-       CalculationResult calculation)
+       TransformationResult calculation)
    {
       var requiresReprojection =
           calculation.Mode != TransformationMode.AlignmentOnly;
@@ -435,7 +400,7 @@ public sealed partial class MainWindow : Window
    {
       try
       {
-         var calculation = _lastCalculation;
+         var calculation = Vm.Result;
          var sourcePath = _sourceFilePath;
          var sourcePoints = _sourcePoints;
 
@@ -484,7 +449,7 @@ public sealed partial class MainWindow : Window
             return;
 
          if (!ReferenceEquals(
-             calculation, _lastCalculation))
+             calculation, Vm.Result))
          {
             Vm.StatusText =
                 "Settings changed. Run Calculate again.";
@@ -510,6 +475,13 @@ public sealed partial class MainWindow : Window
          {
             throw new InvalidOperationException(
                 "This export format is not supported for the selected transformation. Use CSV.");
+         }
+
+         if (outExt == ".csv")
+         {
+            CsvCoordinateIo.WriteCsv(path, calculation.ToNamedPoints());
+            Vm.StatusText = $"Exported transformed dataset to {Path.GetFileName(path)}.";
+            return;
          }
 
          using var pipeline = new TransformationPipeline(
@@ -559,10 +531,6 @@ public sealed partial class MainWindow : Window
                    pipeline.ApplyInPlace);
                break;
 
-            case ".csv":
-               ExportCsv(
-                   sourcePoints, path, pipeline);
-               break;
          }
 
          Vm.StatusText =
@@ -572,51 +540,6 @@ public sealed partial class MainWindow : Window
       {
          Vm.StatusText =
              $"Export failed: {ex.GetBaseException().Message}";
-      }
-   }
-
-   private static void ExportCsv(
-       List<NamedPoint> sourcePoints,
-       string path,
-       TransformationPipeline pipeline)
-   {
-      var count = sourcePoints.Count;
-
-      var coordsBuf =
-          ArrayPool<Point2D>.Shared.Rent(count);
-
-      var outputBuf =
-          ArrayPool<NamedPoint>.Shared.Rent(count);
-
-      try
-      {
-         var coordinates =
-             coordsBuf.AsSpan(0, count);
-
-         for (var i = 0; i < count; i++)
-            coordinates[i] =
-                sourcePoints[i].Coordinates;
-
-         pipeline.ApplyInPlace(coordinates);
-
-         var output =
-             outputBuf.AsSpan(0, count);
-
-         for (var i = 0; i < count; i++)
-         {
-            output[i] = new NamedPoint(
-                sourcePoints[i].Id,
-                coordinates[i]);
-         }
-
-         CsvCoordinateIo.WriteCsv(path, output);
-      }
-      finally
-      {
-         ArrayPool<Point2D>.Shared.Return(coordsBuf);
-
-         ArrayPool<NamedPoint>.Shared.Return(
-             outputBuf, clearArray: true);
       }
    }
 

@@ -9,45 +9,48 @@ using GeoAlign.Core;
 
 namespace GeoAlign.Desktop;
 
-public sealed class FixPointRow : INotifyPropertyChanged
+public sealed class PointRow : INotifyPropertyChanged
 {
+   public required int SourceIndex { get; init; }
    public required string Id { get; init; }
-   public double SourceX { get; init; }
-   public double SourceY { get; init; }
-   public double TargetX { get; init; }
-   public double TargetY { get; init; }
+   public Point2D Original { get; init; }
+   public Point2D? Reference { get; init; }
+   public bool IsControlPoint => Reference.HasValue;
+   public string OriginalText => CoordinateText(Original);
+   public string ReferenceText => CoordinateText(Reference);
+   public string TransformedText => CoordinateText(Result?.Transformed);
+   public string ResidualText => Result?.Residual is double residual ? residual.ToString("G6") : "—";
 
    public bool IsEnabled
    {
       get => field;
       set
       {
-         if (field == value)
-            return;
-
+         if (field == value) return;
          field = value;
          OnPropertyChanged();
       }
    } = true;
 
-   public double Residual
+   public TransformedPoint? Result
    {
       get => field;
       set
       {
-         if (Math.Abs(field - value) < 0.0001f)
-            return;
-
+         if (ReferenceEquals(field, value)) return;
          field = value;
          OnPropertyChanged();
+         OnPropertyChanged(nameof(TransformedText));
+         OnPropertyChanged(nameof(ResidualText));
       }
    }
 
-   public event PropertyChangedEventHandler? PropertyChanged;
+   private static string CoordinateText(Point2D? point) => point is { } p
+      ? $"{p.X:F6}\n{p.Y:F6}" : "—";
 
-   private void OnPropertyChanged(
-       [CallerMemberName] string? name = null)
-       => PropertyChanged?.Invoke(this, new(name));
+   public event PropertyChangedEventHandler? PropertyChanged;
+   private void OnPropertyChanged([CallerMemberName] string? name = null) =>
+      PropertyChanged?.Invoke(this, new(name));
 }
 
 public sealed class TransformationModeOption : INotifyPropertyChanged
@@ -77,7 +80,28 @@ public sealed class TransformationModeOption : INotifyPropertyChanged
 
 public sealed class MainViewModel : INotifyPropertyChanged
 {
-   public ObservableCollection<FixPointRow> FixPoints { get; } = [];
+   public ObservableCollection<PointRow> PointRows { get; } = [];
+
+   public int ControlPointCount => PointRows.Count(row => row.IsControlPoint);
+
+   public TransformationResult? Result
+   {
+      get => field;
+      set
+      {
+         if (ReferenceEquals(field, value)) return;
+         field = value;
+         OnPropertyChanged();
+      }
+   }
+
+   public bool IsGerman => Loc.Language == AppLanguage.Deutsch;
+   public string PointsTabLabel => IsGerman ? "Punkte" : "Points";
+   public string PlotTabLabel => IsGerman ? "Grafik" : "Plot";
+   public string OriginalLabel => IsGerman ? "Original X/Y" : "Original X/Y";
+   public string TransformedLabel => IsGerman ? "Transformiert X/Y" : "Transformed X/Y";
+   public string ReferenceLabel => IsGerman ? "Referenz X/Y" : "Reference X/Y";
+
 
    public TransformModel[] Models { get; } =
    [
@@ -125,6 +149,12 @@ public sealed class MainViewModel : INotifyPropertyChanged
             option.RefreshLabel();
 
          OnPropertyChanged(nameof(ModelDescription));
+         OnPropertyChanged(nameof(IsGerman));
+         OnPropertyChanged(nameof(PointsTabLabel));
+         OnPropertyChanged(nameof(PlotTabLabel));
+         OnPropertyChanged(nameof(OriginalLabel));
+         OnPropertyChanged(nameof(TransformedLabel));
+         OnPropertyChanged(nameof(ReferenceLabel));
       };
    }
 
@@ -142,6 +172,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
          OnPropertyChanged(nameof(SelectedMode));
          OnPropertyChanged(nameof(RequiresReprojection));
          OnPropertyChanged(nameof(RequiresAlignment));
+         OnPropertyChanged(nameof(IsReprojectionOnly));
          OnPropertyChanged(nameof(ModelDescription));
       }
    }
@@ -152,6 +183,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
    public bool RequiresReprojection =>
        SelectedMode is TransformationMode.ReprojectionOnly
            or TransformationMode.Combined;
+
+   public bool IsReprojectionOnly => !RequiresAlignment;
 
    public bool RequiresAlignment =>
        SelectedMode is TransformationMode.AlignmentOnly
