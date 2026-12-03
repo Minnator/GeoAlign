@@ -31,7 +31,7 @@ public static unsafe partial class GeoPackageIo
     [LibraryImport(SQLITE_LIB, EntryPoint = "sqlite3_backup_finish")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private static partial int SqliteBackupFinish(void* backup);
-    
+
     static GeoPackageIo()
     {
         NativeLibraryResolver.EnsureRegistered();
@@ -101,31 +101,40 @@ public static unsafe partial class GeoPackageIo
 
         try
         {
-            var layers = ReadGeometryLayers(db);
-            foreach (var (table, col) in layers)
+            var layers = ReadUniformFeatureLayers(db);
+            foreach (var layer in layers)
             {
-                var sql = $"SELECT rowid, {Identifier(col)} FROM {Identifier(table)} WHERE {Identifier(col)} IS NOT NULL";
-                if (SqlitePrepare(db, sql, -1, out var stmt, null) != SQLITE_OK)
-                    continue;
-
+                var table = layer[0]; var col = layer[1];
+                var sourceId = int.Parse(layer[2], CultureInfo.InvariantCulture);
+                var sql = $"SELECT rowid, {Identifier(col)} FROM {Identifier(table)} WHERE {Identifier(col)} IS NOT NULL ORDER BY rowid";
+                Check(SqlitePrepare(db, sql, -1, out var stmt, null), db, "Read point features");
                 try
                 {
-                    while (SqliteStep(stmt) == SQLITE_ROW)
+                    int rc;
+                    while ((rc = SqliteStep(stmt)) == SQLITE_ROW)
                     {
                         var rowId = SqliteColumnInt64(stmt, 0);
                         var blobPtr = SqliteColumnBlob(stmt, 1);
                         var blobLen = SqliteColumnBytes(stmt, 1);
-                        if (blobPtr == null || blobLen < 29) continue;
-
+                        if (blobPtr == null || blobLen < 8) throw new InvalidDataException("Invalid GeoPackage geometry.");
                         var span = new ReadOnlySpan<byte>(blobPtr, blobLen);
+                        if (span[0] != (byte)'G' || span[1] != (byte)'P' || span[2] != 0 ||
+                            (span[3] & 0xE0) != 0 || ((span[3] >> 1) & 7) > 4)
+                            throw new InvalidDataException("Unsupported GeoPackage geometry header.");
+                        var id = (span[3] & 1) == 1 ? BinaryPrimitives.ReadInt32LittleEndian(span[4..8]) :
+                            BinaryPrimitives.ReadInt32BigEndian(span[4..8]);
+                        if (id != sourceId) throw new InvalidDataException("Geometry SRS ID does not match its layer.");
                         if (TryReadGpkgPoint(span, out var pt))
-                            points.Add(new NamedPoint($"GPKG_{rowId}", pt));
+                        {
+                            // Preserve historical IDs for single-layer files. Length prefix prevents
+                            // collisions in multi-layer files even if table names contain separators.
+                            var pointId = layers.Count == 1 ? $"GPKG_{rowId}" : $"GPKG_{table.Length}:{table}:{rowId}";
+                            points.Add(new NamedPoint(pointId, pt));
+                        }
                     }
+                    Check(rc, db, "Read point features", SQLITE_DONE);
                 }
-                finally
-                {
-                    SqliteFinalize(stmt);
-                }
+                finally { SqliteFinalize(stmt); }
             }
         }
         finally
@@ -141,7 +150,7 @@ public static unsafe partial class GeoPackageIo
     public static void TransformFile(string inputPath, string outputPath, PointTransformAction transform,
         string? sourceCrs = null, string? targetCrs = null, string? dataDir = null)
     {
-        if ((sourceCrs is null) != (targetCrs is null))
+        if (sourceCrs is not null && targetCrs is null)
             throw new ArgumentException("Supply both source and target CRS for reprojection.");
         outputPath = Path.GetFullPath(outputPath);
         if (!File.Exists(inputPath)) throw new FileNotFoundException("GeoPackage not found.", inputPath);
@@ -173,7 +182,10 @@ public static unsafe partial class GeoPackageIo
             Execute(db, "BEGIN IMMEDIATE;");
             try
             {
-                TransformFeatureLayer(db, transform, sourceCrs, targetCrs, dataDir);
+                var layers = ReadUniformFeatureLayers(db);
+                if (layers.Count == 0) throw new NotSupportedException("GeoPackage contains no feature layers.");
+                foreach (var layer in layers)
+                    TransformFeatureLayer(db, layer, transform, sourceCrs, targetCrs, dataDir);
                 if (Query(db, "PRAGMA foreign_key_check;", 4).Count != 0)
                     throw new InvalidDataException("GeoPackage contains inconsistent foreign keys.");
                 Execute(db, "COMMIT;");
@@ -196,41 +208,36 @@ public static unsafe partial class GeoPackageIo
         }
     }
 
-    private static void TransformFeatureLayer(void* db, PointTransformAction transform,
+    private static void TransformFeatureLayer(void* db, string[] layer, PointTransformAction transform,
         string? sourceCrs, string? targetCrs, string? dataDir)
     {
-        var layers = Query(db, "SELECT table_name,column_name,srs_id FROM gpkg_geometry_columns;", 3);
-        if (layers.Count != 1)
-            throw new NotSupportedException("GeoPackage export currently requires exactly one feature layer.");
-        var table = layers[0][0];
-        var col = layers[0][1];
-        var sourceId = int.Parse(layers[0][2], CultureInfo.InvariantCulture);
+        var table = layer[0];
+        var col = layer[1];
+        var sourceId = int.Parse(layer[2], CultureInfo.InvariantCulture);
         var tableSql = Identifier(table);
         var colSql = Identifier(col);
         var tableValue = Literal(table);
-        if (Query(db, $"SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name={tableValue} COLLATE NOCASE;", 1).Count != 0)
-            throw new NotSupportedException("GeoPackage feature layers with triggers or spatial indexes are not supported for export yet.");
-        if (Query(db, "SELECT name FROM sqlite_master WHERE type='table' AND name='gpkg_extensions';", 1).Count != 0 &&
-            Query(db, $"SELECT extension_name FROM gpkg_extensions WHERE table_name={tableValue} COLLATE NOCASE;", 1).Count != 0)
-            throw new NotSupportedException("GeoPackage feature layer extensions are not supported for export yet.");
+        var index = PrepareSpatialIndex(db, table, col);
         var contents = Query(db, $"SELECT srs_id FROM gpkg_contents WHERE table_name={tableValue} AND data_type='features';", 1);
         if (contents.Count != 1 || contents[0][0] != sourceId.ToString(CultureInfo.InvariantCulture))
             throw new InvalidDataException("GeoPackage feature CRS metadata is inconsistent.");
         var hasWkt2 = Query(db, "PRAGMA table_info(gpkg_spatial_ref_sys);", 6)
             .Any(r => r[1].Equals("definition_12_063", StringComparison.OrdinalIgnoreCase));
-        var definitionSql = hasWkt2 ? "COALESCE(NULLIF(definition_12_063,'undefined'),definition)" : "definition";
+        var definitionSql = hasWkt2 ? "COALESCE(NULLIF(NULLIF(definition_12_063,'undefined'),''),definition)" : "definition";
         var definitions = Query(db, $"SELECT {definitionSql} FROM gpkg_spatial_ref_sys WHERE srs_id={sourceId};", 1);
         if (definitions.Count != 1)
             throw new InvalidDataException("GeoPackage source CRS definition is missing.");
         var targetId = sourceId;
         if (targetCrs != null)
         {
-            if (!CrsMetadata.AreEquivalent(definitions[0][0], sourceCrs!, dataDir))
-                throw new InvalidDataException("Selected source CRS does not match the GeoPackage CRS.");
+            if (sourceCrs is not null)
+                ValidateSourceDefinition(sourceId, definitions[0][0], sourceCrs, dataDir);
+            else if (sourceId is not (-1 or 0) && !CrsMetadata.AreEquivalent(definitions[0][0], targetCrs, dataDir))
+                throw new InvalidDataException("Cannot relabel a defined GeoPackage CRS during alignment.");
             targetId = EnsureTargetCrs(db, targetCrs, dataDir, hasWkt2, definitionSql);
         }
 
-        var rows = new List<(long RowId, byte[] Blob)>();
+        var rows = new List<(long RowId, byte[] Blob, double MinX, double MinY, double MaxX, double MaxY)>();
         double minX = double.PositiveInfinity, minY = double.PositiveInfinity;
         double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
         Check(SqlitePrepare(db, $"SELECT rowid, {colSql} FROM {tableSql} WHERE {colSql} IS NOT NULL;", -1, out var select, null), db, "Read geometries");
@@ -243,8 +250,15 @@ public static unsafe partial class GeoPackageIo
                 var length = SqliteColumnBytes(select, 1);
                 if (ptr == null || length < 8) throw new InvalidDataException("Invalid GeoPackage geometry.");
                 var blob = new ReadOnlySpan<byte>(ptr, length).ToArray();
-                TransformGpkgBlob(blob, transform, sourceId, targetId, ref minX, ref minY, ref maxX, ref maxY);
-                rows.Add((SqliteColumnInt64(select, 0), blob));
+                double rowMinX = double.PositiveInfinity, rowMinY = double.PositiveInfinity;
+                double rowMaxX = double.NegativeInfinity, rowMaxY = double.NegativeInfinity;
+                TransformGpkgBlob(blob, transform, sourceId, targetId, ref rowMinX, ref rowMinY, ref rowMaxX, ref rowMaxY);
+                if (double.IsFinite(rowMinX))
+                {
+                    minX = Math.Min(minX, rowMinX); minY = Math.Min(minY, rowMinY);
+                    maxX = Math.Max(maxX, rowMaxX); maxY = Math.Max(maxY, rowMaxY);
+                }
+                rows.Add((SqliteColumnInt64(select, 0), blob, rowMinX, rowMinY, rowMaxX, rowMaxY));
             }
             Check(rc, db, "Read geometries", SQLITE_DONE);
         }
@@ -253,7 +267,7 @@ public static unsafe partial class GeoPackageIo
         Check(SqlitePrepare(db, $"UPDATE {tableSql} SET {colSql}=?1 WHERE rowid=?2;", -1, out var update, null), db, "Prepare geometry update");
         try
         {
-            foreach (var (rowId, blob) in rows)
+            foreach (var (rowId, blob, rowMinX, rowMinY, rowMaxX, rowMaxY) in rows)
             {
                 fixed (byte* ptr = blob)
                 {
@@ -263,10 +277,13 @@ public static unsafe partial class GeoPackageIo
                     Check(SqliteStep(update), db, "Update geometry", SQLITE_DONE);
                     Check(SqliteReset(update), db, "Reset geometry update");
                 }
+                if (index is not null && double.IsFinite(rowMinX))
+                    InsertSpatialIndexRow(db, index, rowId, rowMinX, rowMinY, rowMaxX, rowMaxY);
             }
         }
         finally { SqliteFinalize(update); }
 
+        RestoreSpatialIndex(db, index);
         Execute(db, $"UPDATE gpkg_geometry_columns SET srs_id={targetId} WHERE table_name={tableValue};");
         Execute(db, $"UPDATE gpkg_contents SET srs_id={targetId}, min_x={NumberOrNull(minX)}, min_y={NumberOrNull(minY)}, max_x={NumberOrNull(maxX)}, max_y={NumberOrNull(maxY)}, last_change=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE table_name={tableValue};");
     }
@@ -321,29 +338,16 @@ public static unsafe partial class GeoPackageIo
         finally { SqliteFinalize(stmt); }
     }
 
-    private static List<(string Table, string Column)> ReadGeometryLayers(void* db)
+    private static List<string[]> ReadUniformFeatureLayers(void* db)
     {
-        var layers = new List<(string, string)>();
-        const string sql = "SELECT table_name, column_name FROM gpkg_geometry_columns";
-
-        if (SqlitePrepare(db, sql, -1, out var stmt, null) != SQLITE_OK)
-            return layers;
-
-        try
-        {
-            while (SqliteStep(stmt) == SQLITE_ROW)
-            {
-                var table = ReadUtf8String(SqliteColumnText(stmt, 0));
-                var col = ReadUtf8String(SqliteColumnText(stmt, 1));
-                if (table.Length > 0 && col.Length > 0)
-                    layers.Add((table, col));
-            }
-        }
-        finally
-        {
-            SqliteFinalize(stmt);
-        }
-
+        var layers = Query(db, "SELECT table_name,column_name,srs_id FROM gpkg_geometry_columns ORDER BY table_name,column_name;", 3);
+        if (layers.Any(r => string.IsNullOrEmpty(r[0]) || string.IsNullOrEmpty(r[1]) ||
+            !int.TryParse(r[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out _)))
+            throw new InvalidDataException("Invalid GeoPackage layer metadata.");
+        if (layers.Select(r => r[0]).Distinct(StringComparer.OrdinalIgnoreCase).Count() != layers.Count)
+            throw new NotSupportedException("Only one geometry column per feature layer is supported.");
+        if (layers.Select(r => r[2]).Distinct(StringComparer.Ordinal).Count() > 1)
+            throw new NotSupportedException("GeoPackage feature layers must use the same SRS ID.");
         return layers;
     }
 

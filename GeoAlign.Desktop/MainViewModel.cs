@@ -4,10 +4,13 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using GeoAlign.Core;
+using Avalonia.Media;
 
 #endregion
 
 namespace GeoAlign.Desktop;
+
+public enum StatusSeverity { Info, Success, Warning, Error }
 
 public sealed class PointRow : INotifyPropertyChanged
 {
@@ -21,6 +24,21 @@ public sealed class PointRow : INotifyPropertyChanged
    public string TransformedText => CoordinateText(Result?.Transformed);
    public string ResidualText => Result?.Residual is double residual ? residual.ToString("0.######") : "—";
 
+   public bool IsFlagged
+   {
+      get => field;
+      set
+      {
+         if (field == value) return;
+         field = value;
+         OnPropertyChanged();
+         OnPropertyChanged(nameof(ResidualBrush));
+      }
+   }
+
+   public IBrush ResidualBrush => IsFlagged ? Brush.Parse("#FF8D8D") :
+      IsControlPoint && !IsEnabled ? Brush.Parse("#9DA3AE") : Brush.Parse("#E2E5EB");
+
    public bool IsEnabled
    {
       get => field;
@@ -29,6 +47,7 @@ public sealed class PointRow : INotifyPropertyChanged
          if (field == value) return;
          field = value;
          OnPropertyChanged();
+         OnPropertyChanged(nameof(ResidualBrush));
       }
    } = true;
 
@@ -92,6 +111,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
          if (ReferenceEquals(field, value)) return;
          field = value;
          OnPropertyChanged();
+         RefreshResultLabels();
       }
    }
 
@@ -101,6 +121,69 @@ public sealed class MainViewModel : INotifyPropertyChanged
    public string OriginalLabel => IsGerman ? "Original X/Y" : "Original X/Y";
    public string TransformedLabel => IsGerman ? "Transformiert X/Y" : "Transformed X/Y";
    public string ReferenceLabel => IsGerman ? "Referenz X/Y" : "Reference X/Y";
+   public bool HasResult => Result is not null;
+   public bool HasAlignmentResult => Result?.Alignment.HasValue == true;
+   public string DetailsLabel => IsGerman ? "Transformationsdetails" : "Transformation details";
+   private string UnknownUnit => IsGerman ? "Einheit unbekannt" : "unit unknown";
+   private string OutputUnit => Result?.OutputUnit?.Symbol ?? UnknownUnit;
+   public string ResidualLabel => Loc.ResidualLabel + (HasAlignmentResult ? $" ({OutputUnit})" : "");
+   public string RmseText => Result?.Rmse is double rmse ? $"RMSE: {rmse:0.######} {OutputUnit}" : "RMSE: —";
+   public string ResultSummary
+   {
+      get
+      {
+         if (Result is not { } result) return "";
+         if (!result.Model.HasValue) return IsGerman ? $"{result.Points.Count} Punkte" : $"{result.Points.Count} points";
+         var matched = result.Points.Count(p => p.Reference.HasValue);
+         return IsGerman
+            ? $"{result.Points.Count} Punkte · {result.UsedControlPoints}/{matched} Passpunkte aktiv"
+            : $"{result.Points.Count} points · {result.UsedControlPoints}/{matched} control points used";
+      }
+   }
+   public string ParameterText
+   {
+      get
+      {
+         if (Result is not { } r) return "";
+         var text = $"CRS: {r.InputCrs ?? "?"} → {r.OutputCrs ?? "?"}";
+         if (r.Alignment is not { } matrix)
+            return text + (IsGerman ? "\nPROJ-Umprojektion: keine globale affine Matrix." : "\nPROJ reprojection: no global affine matrix.");
+         var p = TransformationParameters.FromMatrix(matrix);
+         text += IsGerman ? $"\nVerschiebung X/Y: {p.TranslationX:0.######} / {p.TranslationY:0.######} {OutputUnit}\nDrehung: {p.RotationDegrees:0.######}°" :
+            $"\nTranslation X/Y: {p.TranslationX:0.######} / {p.TranslationY:0.######} {OutputUnit}\nRotation: {p.RotationDegrees:0.######}°";
+         if (r.Model == TransformModel.Affine)
+            text += IsGerman ? $"\nSkalierung X/Y (Y vorzeichenbehaftet): {p.ScaleX:0.######} / {p.ScaleY:0.######}\nScherkoeffizient: {p.Shear:0.######}" :
+               $"\nScale X/Y (signed Y): {p.ScaleX:0.######} / {p.ScaleY:0.######}\nShear coefficient: {p.Shear:0.######}";
+         else text += IsGerman ? $"\nMaßstab: {p.ScaleX:0.######}" : $"\nScale: {p.ScaleX:0.######}";
+         if (r.RequiresReprojection)
+            text += IsGerman ? "\nParameter gelten nur für die Einpassung nach PROJ." : "\nParameters describe only alignment after PROJ.";
+         return text;
+      }
+   }
+   public string MatrixText => Result?.Alignment is { } m
+      ? $"{m.A,14:0.######} {m.B,14:0.######} {m.Tx,16:0.######}\n{m.C,14:0.######} {m.D,14:0.######} {m.Ty,16:0.######}\n{0,14} {0,14} {1,16}" : "";
+   public string MatrixLabel => IsGerman ? "Affine Matrix (Anzeige gerundet)" : "Affine matrix (display rounded)";
+   public string ResultNote
+   {
+      get
+      {
+         if (Result is not { } result) return "";
+         var notes = new List<string>();
+         if (result.Rmse.HasValue && result.OutputUnit is { IsAngular: true })
+            notes.Add(IsGerman ? "RMSE in Grad ist keine geodätische Entfernung." : "RMSE in degrees is not a geodesic distance.");
+         if (result.OutputCrsAssumed)
+            notes.Add(IsGerman ? "Referenz-KBS unbekannt; Quell-KBS für Ausgabe angenommen." : "Reference CRS unknown; source CRS assumed for the output.");
+         return string.Join("\n", notes);
+      }
+   }
+
+   private void RefreshResultLabels()
+   {
+      foreach (var name in new[] { nameof(HasResult), nameof(HasAlignmentResult), nameof(RmseText),
+         nameof(ResidualLabel), nameof(ResultSummary), nameof(ParameterText), nameof(MatrixText), nameof(ResultNote) })
+         OnPropertyChanged(name);
+   }
+
 
 
    public TransformModel[] Models { get; } =
@@ -155,6 +238,14 @@ public sealed class MainViewModel : INotifyPropertyChanged
          OnPropertyChanged(nameof(OriginalLabel));
          OnPropertyChanged(nameof(TransformedLabel));
          OnPropertyChanged(nameof(ReferenceLabel));
+         OnPropertyChanged(nameof(DetailsLabel));
+         OnPropertyChanged(nameof(MatrixLabel));
+         OnPropertyChanged(nameof(StatusText));
+         OnPropertyChanged(nameof(SourceFileName));
+         OnPropertyChanged(nameof(SourceFileDetails));
+         OnPropertyChanged(nameof(ReferenceFileName));
+         OnPropertyChanged(nameof(ReferenceFileDetails));
+         RefreshResultLabels();
       };
    }
 
@@ -195,57 +286,29 @@ public sealed class MainViewModel : INotifyPropertyChanged
            ? Loc.GetModelDescription(SelectedModel)
            : Loc.ReprojectionDescription;
 
-   public string SourceFileName
+   private string? _sourceName, _referenceName, _sourceDetectedCrs, _referenceDetectedCrs;
+   private int _sourceCount, _referenceCount;
+   public string SourceFileName => _sourceName ?? Loc.NoFileLoaded;
+   public string ReferenceFileName => _referenceName ?? Loc.NoFileLoaded;
+   public string SourceFileDetails => _sourceName is null ? Loc.SelectSourceHint : DatasetDetails(_sourceCount, _sourceDetectedCrs);
+   public string ReferenceFileDetails => _referenceName is null ? (IsGerman ? "Referenzdatensatz auswählen" : "Select the reference dataset") : DatasetDetails(_referenceCount, _referenceDetectedCrs);
+   private string DatasetDetails(int count, string? crs) => IsGerman
+      ? $"{count} Punkte geladen | KBS: {crs ?? "unbekannt"}"
+      : $"{count} points loaded | CRS: {crs ?? "unknown"}";
+
+   public void SetDatasetInfo(bool source, string name, int count, string? crs)
    {
-      get => field;
-      set
+      if (source)
       {
-         if (field == value)
-            return;
-
-         field = value;
-         OnPropertyChanged();
+         _sourceName = name; _sourceCount = count; _sourceDetectedCrs = crs;
+         OnPropertyChanged(nameof(SourceFileName)); OnPropertyChanged(nameof(SourceFileDetails));
       }
-   } = "No file loaded";
-
-   public string SourceFileDetails
-   {
-      get => field;
-      set
+      else
       {
-         if (field == value)
-            return;
-
-         field = value;
-         OnPropertyChanged();
+         _referenceName = name; _referenceCount = count; _referenceDetectedCrs = crs;
+         OnPropertyChanged(nameof(ReferenceFileName)); OnPropertyChanged(nameof(ReferenceFileDetails));
       }
-   } = "Select the source dataset";
-
-   public string ReferenceFileName
-   {
-      get => field;
-      set
-      {
-         if (field == value)
-            return;
-
-         field = value;
-         OnPropertyChanged();
-      }
-   } = "No file loaded";
-
-   public string ReferenceFileDetails
-   {
-      get => field;
-      set
-      {
-         if (field == value)
-            return;
-
-         field = value;
-         OnPropertyChanged();
-      }
-   } = "Select the reference dataset";
+   }
 
    public TransformModel SelectedModel
    {
@@ -299,31 +362,22 @@ public sealed class MainViewModel : INotifyPropertyChanged
       }
    } = "None";
 
-   public string StatusText
+   private string _statusEnglish = "Load a source dataset to begin.";
+   private string _statusGerman = "Quelldatensatz laden, um zu beginnen.";
+   private StatusSeverity _statusSeverity;
+   public string StatusText => IsGerman ? _statusGerman : _statusEnglish;
+   public IBrush StatusBrush => Brush.Parse(_statusSeverity switch
    {
-      get => field;
-      set
-      {
-         if (field == value)
-            return;
-
-         field = value;
-         OnPropertyChanged();
-      }
-   } = "Load a source dataset to begin.";
-
-   public string RmseText
+      StatusSeverity.Success => "#78DBA5",
+      StatusSeverity.Warning => "#FFBF66",
+      StatusSeverity.Error => "#FF8D8D",
+      _ => "#C5CAD3"
+   });
+   public void SetStatus(string english, string german, StatusSeverity severity = StatusSeverity.Info)
    {
-      get => field;
-      set
-      {
-         if (field == value)
-            return;
-
-         field = value;
-         OnPropertyChanged();
-      }
-   } = "RMSE: --";
+      _statusEnglish = english; _statusGerman = german; _statusSeverity = severity;
+      OnPropertyChanged(nameof(StatusText)); OnPropertyChanged(nameof(StatusBrush));
+   }
 
    public event PropertyChangedEventHandler? PropertyChanged;
 

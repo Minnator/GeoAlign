@@ -125,6 +125,38 @@ public sealed class ShapefileCrsTests
         }
     }
 
+    [Test]
+    public void Read_RejectsMalformedRecordLength()
+    {
+        var dir = Directory.CreateTempSubdirectory("geoalign-shp-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "bad.shp");
+            var bytes = BuildPointShapefile(9, 49);
+            BinaryPrimitives.WriteInt32BigEndian(bytes.AsSpan(104,4), -2);
+            File.WriteAllBytes(path, bytes);
+            Assert.Throws<InvalidDataException>(() => ShapefileIo.ReadPointRecords(path));
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Test]
+    public void Export_RejectsWrongSelectedSourceCrs()
+    {
+        var dir = Directory.CreateTempSubdirectory("geoalign-shp-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "source.shp");
+            var output = Path.Combine(dir.FullName, "output.shp");
+            File.WriteAllBytes(path, BuildPointShapefile(9,49));
+            File.WriteAllText(Path.ChangeExtension(path,".prj"), CrsMetadata.GetEsriWkt("EPSG:4326", ProjDataDir));
+            Assert.Throws<InvalidDataException>(() => ShapefileIo.TransformFile(path, output, _ => { },
+                "EPSG:25832", ProjDataDir, "EPSG:3857"));
+            Assert.That(File.Exists(output), Is.False);
+        }
+        finally { dir.Delete(true); }
+    }
+
     private static byte[] BuildPointShapefile(double x, double y)
     {
         var bytes = new byte[128];

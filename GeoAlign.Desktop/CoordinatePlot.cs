@@ -173,7 +173,7 @@ internal sealed class CoordinatePlotCanvas : Control
                 if (i % _stride == 0 || row.Reference.HasValue) sampled.Add(row);
             }
             _drawRows = sampled.ToArray();
-            _split = result.RequiresReprojection ||
+            _split = result.RequiresReprojection || result.InputCrs != result.OutputCrs ||
                 _combinedExtent.Size > 4 * Math.Max(_sourceExtent.Size, _targetExtent.Size);
             _warningThreshold = ResidualDiagnostics.WarningThreshold(result.Rmse, result.UsedControlPoints);
         }
@@ -292,14 +292,14 @@ internal sealed class CoordinatePlotCanvas : Control
         {
             var panelWidth = (width - 10) / 2;
             DrawPanel(context, new Rect(0, 0, panelWidth, plotHeight), _sourceExtent, _sourceCamera,
-                true, false, $"{(_isGerman ? "Quelle" : "Source")} · {result.InputCrs ?? "?"}");
+                true, false, $"{(_isGerman ? "Quelle" : "Source")} · {FrameLabel(result.InputCrs, result.InputUnit)}");
             DrawPanel(context, new Rect(panelWidth + 10, 0, panelWidth, plotHeight), _targetExtent, _targetCamera,
-                false, true, $"{(_isGerman ? "Ziel" : "Target")} · {result.OutputCrs ?? "?"}");
+                false, true, $"{(_isGerman ? "Ziel" : "Target")} · {FrameLabel(result.OutputCrs, result.OutputUnit)}");
         }
         else
         {
             DrawPanel(context, new Rect(0, 0, width, plotHeight), _combinedExtent, _targetCamera,
-                true, true, $"{(_isGerman ? "Einpassung" : "Alignment")} · {result.OutputCrs ?? (_isGerman ? "Einheit unbekannt" : "unit unknown")}");
+                true, true, $"{(_isGerman ? "Einpassung" : "Alignment")} · {FrameLabel(result.OutputCrs, result.OutputUnit)}");
         }
         var y = height - 53;
         context.DrawEllipse(SourceBrush, null, new Point(15, y + 8), 3, 3);
@@ -328,6 +328,9 @@ internal sealed class CoordinatePlotCanvas : Control
             Text(context, _isGerman ? $"Stichprobe: jeder {_stride}. Punkt; alle Passpunkte." :
                 $"Sample: every {_stride}th point; all control points.", 10, height - 18, 10);
     }
+
+    private string FrameLabel(string? crs, CoordinateUnit? unit) =>
+        $"{crs ?? "?"} [{unit?.Symbol ?? (_isGerman ? "Einheit unbekannt" : "unit unknown")}]";
 
     private void DrawPanel(DrawingContext ctx, Rect panel, Extent extent, Camera camera,
         bool showOriginal, bool showTarget, string title)

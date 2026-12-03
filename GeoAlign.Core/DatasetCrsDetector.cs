@@ -19,11 +19,21 @@ public static class DatasetCrsDetector
 
     private static string? DetectShapefile(string path, string? dataDir)
     {
-        var prj = Path.ChangeExtension(path, ".prj");
-        if (!File.Exists(prj))
-            prj = Path.ChangeExtension(path, ".PRJ");
-        return File.Exists(prj)
-            ? CrsMetadata.IdentifyEpsg(File.ReadAllText(prj), dataDir)
-            : null;
+        var prj = ShapefileIo.FindSidecarFile(path, ".prj");
+        return prj is null ? null : CrsMetadata.IdentifyEpsg(File.ReadAllText(prj), dataDir);
+    }
+
+    /// <summary>Check actual metadata, even if it did not identify a unique EPSG code.</summary>
+    public static void ValidateSelection(string path, string selectedCrs, string? dataDir = null)
+    {
+        switch (Path.GetExtension(path).ToLowerInvariant())
+        {
+            case ".shp": ShapefileIo.ValidateSourceCrs(path, selectedCrs, dataDir); break;
+            case ".gpkg": GeoPackageIo.ValidateSourceCrs(path, selectedCrs, dataDir); break;
+            case ".geojson" or ".gpx" or ".kml":
+                if (!CrsMetadata.AreEquivalent("EPSG:4326", selectedCrs, dataDir))
+                    throw new InvalidDataException("The geographic format requires WGS84 coordinates.");
+                break;
+        }
     }
 }

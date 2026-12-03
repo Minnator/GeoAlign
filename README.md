@@ -1,165 +1,97 @@
-
 # GeoAlign
 
-GeoAlign is a cross-platform desktop application for coordinate
-reprojection and geometric alignment of spatial datasets.
+GeoAlign is a cross-platform desktop application for coordinate reprojection and geometric alignment of spatial datasets. It uses Avalonia UI, PROJ and SQLite.
 
-## Features
+## Features and workflow
 
-- Coordinate reference system transformations using PROJ
-- Rigid, Helmert and affine transformations
-- Control point matching
-- Residual and RMSE calculation
-- Import and export of spatial datasets
-- Cross-platform desktop interface using Avalonia UI
+1. Load a source dataset and, for alignment, a reference dataset. Corresponding control points are matched by case-insensitive ID; ambiguous matching IDs must be corrected.
+2. Select a transformation mode, CRS and alignment model as applicable. CRS is detected from supported spatial metadata; CSV and other text files do not declare a CRS. Unknown CRS must not be guessed from numeric coordinates.
+3. Calculate, review the point table and plot, and deselect questionable control points if needed. Calculate again after changing any setting or selection.
+4. Review the optional transformation details and export the results. Export is disabled while the calculation is invalid or missing.
 
-## Transformation Modes
-
-| Mode | Reprojection | Alignment | Control Points Required |
+| Mode | Reprojection | Alignment | Control points required |
 |---|---|---|---|
 | Reprojection only | Yes | No | No |
 | Alignment only | No | Yes | Yes |
 | Combined | Yes | Yes | Yes |
 
-Combined transformations apply CRS reprojection before
-geometric alignment.
+Combined transformations apply PROJ reprojection before geometric alignment. Alignment only fits coordinates directly; it is not a substitute for CRS conversion. If both input and reference CRS are known and differ, use Combined. When only the source CRS is known, alignment assumes that CRS for the output and warns. When the source is local and the reference CRS is known, alignment can establish the output CRS.
 
-Changing transformation settings or control point selection
-invalidates previously calculated results.
-
-RMSE and residuals are available for alignment modes.
-
-For certain CRS changes, export is currently restricted to CSV
-to avoid inconsistent spatial reference metadata.
-
-## Target Platforms
-
-| Operating System | Architecture | Runtime Identifier |
+| Model | Parameters | Minimum control points |
 |---|---|---|
-| Windows | x64 | win-x64 |
-| Linux | x64 | linux-x64 |
-| macOS | Apple Silicon | osx-arm64 |
-| macOS | Intel | osx-x64 |
+| Rigid | Translation, rotation | 2 distinct |
+| Helmert | Translation, rotation, uniform scale | 2 distinct |
+| Affine | General invertible 2D affine matrix | 3 non-collinear |
 
-Older operating system versions are not explicitly supported.
-Platform compatibility is continuously checked through GitHub Actions.
+The solver centers and normalizes coordinates and rejects degenerate configurations. The fit minimizes ordinary, unweighted Euclidean control-point residuals. The RMSE is the root mean square of the residual magnitudes of active controls, in the output coordinate unit. Unknown units are not assumed to be metres. Angular residuals are in degrees, not geodesic distances. Visual warnings for large residuals are a heuristic, not a statistical outlier test. Excluded controls remain visible, and do not influence the fitted model or RMSE. Coordinate displays are rounded to at most six fractional digits; internal calculations retain double precision. CSV export uses the established fixed six-decimal format.
 
-## Installation
+The optional transformation details show the affine alignment matrix, translation, rotation and scale (and shear for affine). For affine, the displayed decomposition is `L = R(theta) * [sx, shear; 0, sy]`; negative `sy` denotes a reflection. For Combined, this matrix describes only the alignment after PROJ, not the entire nonlinear coordinate transformation. Pure reprojection does not have a general affine matrix.
 
-Download the appropriate package from GitHub Releases or
-the artifacts of a successful GitHub Actions workflow.
+The point plot supports zoom, pan, reset, residual-vector exaggeration and separate coordinate frames when CRS differ or the original and output coordinates are far apart. Separate frames are independently scaled; their visual sizes are not a physical-distance comparison. Exaggeration does not affect the fit.
 
-Extract the archive before launching the application.
-Keep the native libraries and the proj_data directory alongside
-the executable.
+## Input and export
 
-All published packages are self-contained and do not require
-a separate .NET installation.
+- CSV/TXT/TSV/XYZ: point IDs and X/Y coordinates. Text exports use CSV, with quoted IDs where necessary. Multiline IDs are unsupported. Invalid or unparseable text rows may be skipped on import; check the loaded count.
+- GeoJSON, GPX and KML: standard WGS84 geographic coordinates. Original-format export is available only for compatible output coordinates; otherwise use point CSV. Unsupported complex or legacy geometry/CRS representations are rejected.
+- Shapefile: point records are used for matching; supported spatial records can be transformed on export. CRS metadata is copied or updated and the index rebuilt. Use a new filename; accompanying files are part of the dataset.
+- GeoPackage: point records are used for matching; standard supported geometry types are transformed in a database snapshot. Multiple feature layers are supported only if they share one SRS ID. Multiple-layer point IDs include the table name and row ID. CRS metadata, geometry envelopes and feature extents are updated together. Standard recognized RTree trigger sets are supported if the native SQLite build provides RTree. Other extensions/triggers, mixed SRS and unsupported geometry representations are rejected on the relevant import/export path. Use a new filename. The currently bundled Windows SQLite library may lack RTree; use an RTree-enabled compatible SQLite build or export the loaded points as CSV.
 
-Windows, Linux and macOS ARM64 use Native AOT.
-macOS Intel uses regular self-contained publishing.
+Import and alignment are point-oriented, not general GIS topology editing. CSV exports the loaded point records, not arbitrary line/polygon geometry or attributes. Z/M ordinates are preserved where the format supports them, but not transformed. Do not edit spatial input files externally between loading and exporting; reload after such changes. GeoAlign supports ordinary projected 2D CRS and degree-based geographic 2D CRS. It checks declared CRS compatibility and legal geographic bounds, but cannot prove the true CRS of a metadata-free dataset or that a coordinate is in a projection's area of use. Near-antimeridian/geodesic alignment is not supported as a specialized workflow.
+
+## Target platforms
+
+| Operating system | Architecture | Runtime identifier | Publishing |
+|---|---|---|---|
+| Windows | x64 | win-x64 | Native AOT |
+| Linux | x64 | linux-x64 | Native AOT |
+| macOS | Apple Silicon | osx-arm64 | Native AOT |
+| macOS | Intel | osx-x64 | Self-contained |
+
+Older OS versions are not explicitly supported. The CI reference systems are listed in `.github/workflows/ci.yml`. Packages do not need a separate .NET runtime, but native system dependencies may be necessary. Extract the archive before launching; keep the accompanying libraries and `proj_data` directory alongside the executable.
 
 ### Windows
 
-Launch GeoAlign.Desktop.exe.
-
-The Microsoft Visual C++ Redistributable may be required.
+Launch `GeoAlign.Desktop.exe`. The Microsoft Visual C++ Redistributable may be required.
 
 ### Linux
 
-Ubuntu 24.04 is the current CI reference environment.
-
-Install the required native dependencies:
+Ubuntu 24.04 is the CI reference environment. Install matching native dependencies, for example:
 
 ```bash
 sudo apt update
 sudo apt install libproj25 proj-data libsqlite3-0
-```
-
-Launch the application:
-
-```bash
 ./GeoAlign.Desktop
 ```
 
 ### macOS
 
-Install PROJ and its native dependencies using Homebrew:
+Install PROJ and its native dependencies using Homebrew, choose the correct architecture package and launch:
 
 ```bash
 brew install proj
-```
-
-Launch the application:
-
-```bash
 ./GeoAlign.Desktop
 ```
 
-Select the correct architecture for your Mac.
+The packaged PROJ library may require the corresponding Homebrew dependency versions. The PROJ library and `proj.db` must be compatible; do not replace one independently without checking compatibility.
 
-The packaged PROJ library may require the corresponding
-Homebrew dependency versions.
+## Development and verification
 
-## Development
-
-Requirements:
-
-- .NET 11 SDK
-- Platform-specific native dependencies
-- Git
-
-Clone the repository:
+Requirements: .NET 11 SDK, Git and platform-native dependencies. See `.github/workflows/ci.yml` for runner-specific preparation.
 
 ```bash
 git clone https://github.com/Minnator/GeoAlign.git
 cd GeoAlign
-```
-
-Prepare the native dependencies for your platform.
-See .github/workflows/ci.yml for the corresponding setup steps.
-
-Build the solution:
-
-```bash
-dotnet build -p:PublishAot=false
-```
-
-Run the automated tests:
-
-```bash
-dotnet test GeoAlign.Tests
-```
-
-Start the desktop application:
-
-```bash
+dotnet build -c Release -p:PublishAot=false
+dotnet test GeoAlign.Tests -c Release --no-build --no-restore
 dotnet run --project GeoAlign.Desktop -p:PublishAot=false
 ```
 
-Native AOT publishing additionally requires platform-specific
-native compiler and linker tools.
+Native AOT additionally requires platform-specific compilers and linkers. See [VALIDATION.md](VALIDATION.md) for a manual acceptance and packaging checklist.
 
-## Native Dependencies
+## Continuous integration
 
-GeoAlign uses PROJ for coordinate transformations and SQLite
-for GeoPackage access.
-
-The PROJ library and proj.db must be compatible.
-Do not replace either component independently without checking
-compatibility.
-
-On Linux and macOS, additional system libraries may be required.
-
-## Continuous Integration
-
-GitHub Actions automatically builds and tests GeoAlign on
-all four target architectures.
-
-Release artifacts are generated on version tags and
-manually triggered workflow runs.
-Version tags starting with v trigger the release workflow.
+GitHub Actions builds and tests all four target architectures. Application packages and TRX test-result artifacts are generated on `workflow_dispatch`, on version tags, or when the head commit of a branch push contains `[artifacts]` (and includes a workflow-triggering change). Only pushed tags starting with `v` create a GitHub Release. A normal test push with `[artifacts]` does not publish a release or merge anything.
 
 ## License
 
-See LICENSE and THIRD-PARTY-NOTICES.txt for licensing information.
+See `LICENSE` and `THIRD-PARTY-NOTICES.txt` for licensing information.

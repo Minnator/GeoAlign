@@ -14,23 +14,24 @@ public static class ShapefileIo
         var points = new List<NamedPoint>();
         var offset = 100;
 
-        while (offset + 8 <= data.Length)
+        while (offset < data.Length)
         {
+            if (data.Length - offset < 8) throw new InvalidDataException("Incomplete shapefile record header.");
             var recordNum = BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(offset, 4));
             var contentWords = BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(offset + 4, 4));
+            if (contentWords < 2 || contentWords > (data.Length - offset - 8) / 2)
+                throw new InvalidDataException("Invalid shapefile record length.");
             var contentBytes = contentWords * 2;
             offset += 8;
-
-            if (offset + contentBytes > data.Length)
-                break;
-
             var shapeType = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(offset, 4));
-            if (shapeType is 1 or 11 or 21 && contentBytes >= 20)
+            if (shapeType is 1 or 11 or 21)
             {
-                var pt = MemoryMarshal.Read<Point2D>(data.AsSpan(offset + 4, 16));
-                points.Add(new NamedPoint($"SHP_{recordNum}", pt));
+                if (contentBytes < 20) throw new InvalidDataException("Truncated shapefile point.");
+                var point = new Point2D(BinaryPrimitives.ReadDoubleLittleEndian(data.AsSpan(offset + 4, 8)),
+                    BinaryPrimitives.ReadDoubleLittleEndian(data.AsSpan(offset + 12, 8)));
+                CoordinateUnit.Validate(point, null, "Shapefile point");
+                points.Add(new NamedPoint($"SHP_{recordNum}", point));
             }
-
             offset += contentBytes;
         }
 
@@ -42,7 +43,8 @@ public static class ShapefileIo
         string outputShpPath,
         PointTransformAction transform,
         string? targetCrs = null,
-        string? dataDir = null)
+        string? dataDir = null,
+        string? sourceCrs = null)
     {
         if (string.Equals(Path.GetFullPath(inputShpPath), Path.GetFullPath(outputShpPath),
             StringComparison.OrdinalIgnoreCase))
@@ -60,6 +62,8 @@ public static class ShapefileIo
             throw new IOException("Choose a new shapefile name to avoid stale sidecar files.");
         }
 
+        if (sourceCrs is not null)
+            ValidateSourceCrs(inputShpPath, sourceCrs, dataDir);
         var targetWkt = targetCrs is null ? null : CrsMetadata.GetEsriWkt(targetCrs, dataDir);
         var data = File.ReadAllBytes(inputShpPath);
         ValidateHeader(data);
@@ -181,7 +185,9 @@ public static class ShapefileIo
 
     private static void ValidateHeader(ReadOnlySpan<byte> data)
     {
-        if (data.Length < 100 || BinaryPrimitives.ReadInt32BigEndian(data[..4]) != 9994)
+        if (data.Length < 100 || BinaryPrimitives.ReadInt32BigEndian(data[..4]) != 9994 ||
+            BinaryPrimitives.ReadInt32LittleEndian(data.Slice(28, 4)) != 1000 ||
+            (data.Length & 1) != 0 || BinaryPrimitives.ReadInt32BigEndian(data.Slice(24, 4)) != data.Length / 2)
             throw new InvalidDataException("Invalid ESRI Shapefile header.");
     }
 
@@ -256,26 +262,31 @@ public static class ShapefileIo
 
     private static void CopySidecarFile(string inputShpPath, string outputShpPath, string extension, List<string> created)
     {
-        var source = Path.ChangeExtension(inputShpPath, extension);
-        if (!File.Exists(source))
-        {
-            // Some datasets use upper-case sidecar extensions on case-sensitive file systems.
-            var directory = Path.GetDirectoryName(Path.GetFullPath(inputShpPath))!;
-            var name = Path.GetFileName(source);
-            var matches = Directory.EnumerateFiles(directory)
-                .Where(file => string.Equals(Path.GetFileName(file), name, StringComparison.OrdinalIgnoreCase))
-                .Take(2).ToArray();
-            if (matches.Length > 1)
-                throw new IOException($"Ambiguous shapefile sidecar: {name}.");
-            if (matches.Length == 0)
-                return;
-            source = matches[0];
-        }
+        var source = FindSidecarFile(inputShpPath, extension);
+        if (source is null) return;
 
         using var input = File.OpenRead(source);
         var destination = Path.ChangeExtension(outputShpPath, extension);
         using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write);
         created.Add(destination);
         input.CopyTo(output);
+    }
+
+    internal static string? FindSidecarFile(string shapefile, string extension)
+    {
+        var directory = Path.GetDirectoryName(Path.GetFullPath(shapefile))!;
+        var name = Path.GetFileName(Path.ChangeExtension(shapefile, extension));
+        var matches = Directory.EnumerateFiles(directory)
+            .Where(file => string.Equals(Path.GetFileName(file), name, StringComparison.OrdinalIgnoreCase))
+            .Take(2).ToArray();
+        if (matches.Length > 1) throw new IOException($"Ambiguous shapefile sidecar: {name}.");
+        return matches.Length == 0 ? null : matches[0];
+    }
+
+    internal static void ValidateSourceCrs(string shapefile, string selectedCrs, string? dataDir)
+    {
+        var prj = FindSidecarFile(shapefile, ".prj");
+        if (prj is not null && !CrsMetadata.AreEquivalent(File.ReadAllText(prj), selectedCrs, dataDir))
+            throw new InvalidDataException("Selected CRS does not match the Shapefile CRS definition.");
     }
 }

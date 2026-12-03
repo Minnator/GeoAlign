@@ -21,7 +21,7 @@ public sealed partial class MainWindow : Window
             Patterns =
             [
                 "*.csv", "*.txt", "*.geojson",
-                "*.shp", "*.shx", "*.tsv",
+                "*.shp", "*.tsv",
                 "*.xyz", "*.gpx", "*.kml", "*.gpkg"
             ]
         },
@@ -64,7 +64,8 @@ public sealed partial class MainWindow : Window
           ".gpx" => GpxKmlIo.ReadGpxPoints(path),
           ".kml" => GpxKmlIo.ReadKmlPoints(path),
           ".gpkg" => GeoPackageIo.ReadPointFeatures(path),
-          _ => CsvCoordinateIo.ReadCsv(path)
+          ".csv" or ".txt" or ".tsv" or ".xyz" => CsvCoordinateIo.ReadCsv(path),
+          _ => throw new NotSupportedException("Unsupported dataset file extension.")
        };
 
    private void ObserveViewModel()
@@ -122,11 +123,13 @@ public sealed partial class MainWindow : Window
       if (DataContext is not MainViewModel vm) return;
       var hadCalculation = vm.Result is not null;
       vm.Result = null;
-      vm.RmseText = "RMSE: --";
       foreach (var row in vm.PointRows)
+      {
          row.Result = null;
+         row.IsFlagged = false;
+      }
       if (hadCalculation)
-         vm.StatusText = "Settings changed. Run Calculate again.";
+         vm.SetStatus("Settings changed. Run Calculate again.", "Einstellungen geändert. Erneut berechnen.", StatusSeverity.Warning);
    }
 
    private static bool SamePath(string? previous, string current) =>
@@ -144,8 +147,8 @@ public sealed partial class MainWindow : Window
       Vm.PointRows.Clear();
 
       var refLookup = new Dictionary<string, Point2D>(StringComparer.OrdinalIgnoreCase);
-      foreach (var pt in _referencePoints)
-         refLookup[pt.Id] = pt.Coordinates;
+      foreach (var group in _referencePoints.GroupBy(pt => pt.Id, StringComparer.OrdinalIgnoreCase))
+         if (group.Count() == 1) refLookup[group.Key] = group.First().Coordinates;
 
       for (var i = 0; i < _sourcePoints.Count; i++)
       {
@@ -173,6 +176,8 @@ public sealed partial class MainWindow : Window
          throw new InvalidOperationException(
            $"Source CRS must match the detected CRS ({_detectedSourceCrs}).");
 
+      if (Vm.RequiresReprojection && _sourceFilePath is not null)
+         DatasetCrsDetector.ValidateSelection(_sourceFilePath, Vm.SourceCrs, ProjDataDir);
       if (!Vm.RequiresAlignment)
          return;
 
@@ -180,6 +185,9 @@ public sealed partial class MainWindow : Window
          !CrsMetadata.AreEquivalent(_detectedReferenceCrs, Vm.TargetCrs, ProjDataDir))
          throw new InvalidOperationException(
            $"Target CRS must match the detected reference CRS ({_detectedReferenceCrs}).");
+
+      if (Vm.RequiresReprojection && _referenceFilePath is not null)
+         DatasetCrsDetector.ValidateSelection(_referenceFilePath, Vm.TargetCrs, ProjDataDir);
 
       if (!Vm.RequiresReprojection && _detectedSourceCrs is not null &&
          _detectedReferenceCrs is not null &&
@@ -206,8 +214,8 @@ public sealed partial class MainWindow : Window
 
          using var pipeline = new TransformationPipeline(
              Vm.SelectedMode,
-             Vm.SourceCrs,
-             Vm.TargetCrs,
+             Vm.RequiresReprojection ? Vm.SourceCrs : _detectedSourceCrs,
+             Vm.RequiresReprojection ? Vm.TargetCrs : _detectedReferenceCrs ?? _detectedSourceCrs,
              ProjDataDir);
 
          Transform2D? alignment = null;
@@ -220,6 +228,10 @@ public sealed partial class MainWindow : Window
                throw new InvalidOperationException(
                    "Load a reference dataset first.");
             }
+
+            var ambiguous = ControlPointMatching.FindAmbiguousId(_sourcePoints, _referencePoints);
+            if (ambiguous is not null)
+               throw new InvalidDataException($"Control point ID '{ambiguous}' is not unique. Rename duplicate matching IDs.");
 
             var enabledRows = Vm.PointRows
                 .Where(row => row.IsControlPoint && row.IsEnabled)
@@ -277,20 +289,34 @@ public sealed partial class MainWindow : Window
              Vm.SourceCrs, Vm.TargetCrs, _detectedSourceCrs, _detectedReferenceCrs,
              pipeline.RequiresAlignment ? Vm.SelectedModel : null, alignment, resultRmse);
 
+         var threshold = ResidualDiagnostics.WarningThreshold(result.Rmse, result.UsedControlPoints);
+         var flagged = 0;
          for (var i = 0; i < result.Points.Count; i++)
-            Vm.PointRows[i].Result = result.Points[i];
+         {
+            var row = Vm.PointRows[i];
+            row.Result = result.Points[i];
+            row.IsFlagged = ResidualDiagnostics.IsWarning(result.Points[i], threshold);
+            if (row.IsFlagged) flagged++;
+         }
          Vm.Result = result;
-         Vm.RmseText = resultRmse is double value ? $"RMSE: {value:0.######}" : "RMSE: --";
-         Vm.StatusText = pipeline.RequiresAlignment
-             ? $"Solved {Vm.SelectedModel} using {result.UsedControlPoints} control points."
-             : $"Reprojection validated for {result.Points.Count} points.";
+         if (!pipeline.RequiresAlignment)
+            Vm.SetStatus($"Reprojection successful: {result.Points.Count} points.",
+                $"Umprojektion erfolgreich: {result.Points.Count} Punkte.", StatusSeverity.Success);
+         else if (flagged > 0)
+            Vm.SetStatus($"Calculated. {flagged} control point(s) flagged; review residuals.",
+                $"Berechnet. {flagged} auffällige Passpunkte; Restklaffungen prüfen.", StatusSeverity.Warning);
+         else if (!pipeline.RequiresReprojection && _detectedSourceCrs is not null && _detectedReferenceCrs is null)
+            Vm.SetStatus("Calculated. Reference CRS unknown; source CRS assumed for the output.",
+                "Berechnet. Referenz-KBS unbekannt; Quell-KBS für Ausgabe angenommen.", StatusSeverity.Warning);
+         else
+            Vm.SetStatus($"Calculated with {result.UsedControlPoints} control points.",
+                $"Mit {result.UsedControlPoints} Passpunkten berechnet.", StatusSeverity.Success);
       }
       catch (Exception ex)
       {
          InvalidateCalculation();
 
-         Vm.StatusText =
-             $"Error: {ex.GetBaseException().Message}";
+         Vm.SetStatus($"Error: {ex.GetBaseException().Message}", $"Fehler: {ex.GetBaseException().Message}", StatusSeverity.Error);
       }
    }
 
@@ -307,6 +333,7 @@ public sealed partial class MainWindow : Window
             return;
 
          var points = ReadDataset(path);
+         if (points.Count == 0) throw new InvalidDataException("No supported point records found in this dataset.");
          var crs = DatasetCrsDetector.Detect(path, ProjDataDir);
 
          var sameDataset = SamePath(_sourceFilePath, path);
@@ -318,19 +345,13 @@ public sealed partial class MainWindow : Window
          InvalidateCalculation();
          PairPointRows(sameDataset);
 
-         Vm.SourceFileName = Path.GetFileName(path);
-
-         Vm.SourceFileDetails =
-             $"{_sourcePoints.Count} points loaded | CRS: {crs ?? "unknown"}";
-
-         Vm.StatusText = Vm.RequiresAlignment
-             ? $"Loaded {_sourcePoints.Count} source points. Paired {Vm.ControlPointCount} control points."
-             : $"Loaded {_sourcePoints.Count} source points.";
+         Vm.SetDatasetInfo(true, Path.GetFileName(path), points.Count, crs);
+         Vm.SetStatus($"Loaded {points.Count} source points. Paired {Vm.ControlPointCount} control points.",
+             $"{points.Count} Quellpunkte geladen. {Vm.ControlPointCount} Passpunkte zugeordnet.");
       }
       catch (Exception ex)
       {
-         Vm.StatusText =
-             $"Import failed: {ex.GetBaseException().Message}";
+         Vm.SetStatus($"Import failed: {ex.GetBaseException().Message}", $"Import fehlgeschlagen: {ex.GetBaseException().Message}", StatusSeverity.Error);
       }
    }
 
@@ -347,6 +368,7 @@ public sealed partial class MainWindow : Window
             return;
 
          var points = ReadDataset(path);
+         if (points.Count == 0) throw new InvalidDataException("No supported point records found in this dataset.");
          var crs = DatasetCrsDetector.Detect(path, ProjDataDir);
          var sameDataset = SamePath(_referenceFilePath, path);
          _referenceFilePath = path;
@@ -357,18 +379,13 @@ public sealed partial class MainWindow : Window
          InvalidateCalculation();
          PairPointRows(sameDataset);
 
-         Vm.ReferenceFileName = Path.GetFileName(path);
-
-         Vm.ReferenceFileDetails =
-             $"{_referencePoints.Count} control points loaded | CRS: {crs ?? "unknown"}";
-
-         Vm.StatusText =
-             $"Loaded {_referencePoints.Count} reference points. Paired {Vm.ControlPointCount} control points.";
+         Vm.SetDatasetInfo(false, Path.GetFileName(path), points.Count, crs);
+         Vm.SetStatus($"Loaded {points.Count} reference points. Paired {Vm.ControlPointCount} control points.",
+             $"{points.Count} Referenzpunkte geladen. {Vm.ControlPointCount} Passpunkte zugeordnet.");
       }
       catch (Exception ex)
       {
-         Vm.StatusText =
-             $"Import failed: {ex.GetBaseException().Message}";
+         Vm.SetStatus($"Import failed: {ex.GetBaseException().Message}", $"Import fehlgeschlagen: {ex.GetBaseException().Message}", StatusSeverity.Error);
       }
    }
 
@@ -408,8 +425,7 @@ public sealed partial class MainWindow : Window
              sourcePath is null ||
              sourcePoints.Count == 0)
          {
-            Vm.StatusText =
-                "Run Calculate before exporting.";
+            Vm.SetStatus("Run Calculate before exporting.", "Vor dem Export berechnen.", StatusSeverity.Warning);
 
             return;
          }
@@ -451,8 +467,7 @@ public sealed partial class MainWindow : Window
          if (!ReferenceEquals(
              calculation, Vm.Result))
          {
-            Vm.StatusText =
-                "Settings changed. Run Calculate again.";
+            Vm.SetStatus("Settings changed. Run Calculate again.", "Einstellungen geändert. Erneut berechnen.", StatusSeverity.Warning);
 
             return;
          }
@@ -480,14 +495,14 @@ public sealed partial class MainWindow : Window
          if (outExt == ".csv")
          {
             CsvCoordinateIo.WriteCsv(path, calculation.ToNamedPoints());
-            Vm.StatusText = $"Exported transformed dataset to {Path.GetFileName(path)}.";
+            Vm.SetStatus($"Exported to {Path.GetFileName(path)}.", $"Exportiert nach {Path.GetFileName(path)}.", StatusSeverity.Success);
             return;
          }
 
          using var pipeline = new TransformationPipeline(
              calculation.Mode,
-             calculation.SourceCrs,
-             calculation.TargetCrs,
+             calculation.RequiresReprojection ? calculation.SourceCrs : calculation.InputCrs,
+             calculation.RequiresReprojection ? calculation.TargetCrs : calculation.OutputCrs,
              ProjDataDir,
              calculation.Alignment);
 
@@ -504,10 +519,10 @@ public sealed partial class MainWindow : Window
                   sourcePath,
                   path,
                   pipeline.ApplyInPlace,
-                  pipeline.RequiresReprojection
-                        ? calculation.TargetCrs
-                        : null,
-                  ProjDataDir);
+                  pipeline.RequiresReprojection || calculation.InputCrs is null
+                        ? calculation.OutputCrs : null,
+                  ProjDataDir,
+                  pipeline.RequiresReprojection ? calculation.SourceCrs : null);
                break;
 
             case ".gpkg":
@@ -515,7 +530,7 @@ public sealed partial class MainWindow : Window
                    sourcePath, path,
                    pipeline.ApplyInPlace,
                    pipeline.RequiresReprojection ? calculation.SourceCrs : null,
-                   pipeline.RequiresReprojection ? calculation.TargetCrs : null,
+                   pipeline.RequiresReprojection || calculation.InputCrs is null ? calculation.OutputCrs : null,
                    ProjDataDir);
                break;
 
@@ -533,13 +548,11 @@ public sealed partial class MainWindow : Window
 
          }
 
-         Vm.StatusText =
-             $"Exported transformed dataset to {Path.GetFileName(path)}.";
+         Vm.SetStatus($"Exported to {Path.GetFileName(path)}.", $"Exportiert nach {Path.GetFileName(path)}.", StatusSeverity.Success);
       }
       catch (Exception ex)
       {
-         Vm.StatusText =
-             $"Export failed: {ex.GetBaseException().Message}";
+         Vm.SetStatus($"Export failed: {ex.GetBaseException().Message}", $"Export fehlgeschlagen: {ex.GetBaseException().Message}", StatusSeverity.Error);
       }
    }
 

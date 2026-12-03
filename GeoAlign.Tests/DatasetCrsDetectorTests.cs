@@ -74,14 +74,14 @@ public sealed unsafe partial class GeoPackageCrsTests
     }
 
     [Test]
-    public void Detection_RejectsMultipleFeatureLayers()
+    public void Detection_RejectsMixedSrsFeatureLayers()
     {
         var dir = Directory.CreateTempSubdirectory("geoalign-crs-");
         try
         {
             var path = Path.Combine(dir.FullName, "points.gpkg");
             CreateFixture(path, true);
-            Execute(path, "INSERT INTO gpkg_contents(table_name,data_type,srs_id) VALUES('other','features',4326); INSERT INTO gpkg_geometry_columns VALUES('other','geom','POINT',4326,0,0);");
+            Execute(path, "INSERT INTO gpkg_contents(table_name,data_type,srs_id) VALUES('other','features',-1); INSERT INTO gpkg_geometry_columns VALUES('other','geom','POINT',-1,0,0);");
             Assert.Throws<NotSupportedException>(() => DatasetCrsDetector.Detect(path, ProjDataDir));
         }
         finally { dir.Delete(true); }

@@ -150,4 +150,52 @@ public static unsafe class CrsMetadata
             ProjNative.ContextDestroy(ctx);
         }
     }
+
+    /// <summary>Read the native axis unit. GeoAlign supports degree-based geographic
+    /// 2D and projected 2D CRS with a shared linear unit on both axes.</summary>
+    public static CoordinateUnit? GetCoordinateUnit(string? crs, string? dataDir = null)
+    {
+        if (string.IsNullOrWhiteSpace(crs) || crs.Equals("None", StringComparison.OrdinalIgnoreCase))
+            return null;
+        var ctx = CreateContext(dataDir);
+        void* obj = null;
+        void* cs = null;
+        try
+        {
+            obj = CreateCrs(ctx, crs);
+            var type = ProjNative.GetObjectType(obj);
+            if (type is not (12 or 15))
+                throw new NotSupportedException("Only geographic and projected 2D CRS are supported.");
+            cs = ProjNative.GetCoordinateSystem(ctx, obj);
+            if (cs == null || ProjNative.GetAxisCount(ctx, cs) != 2)
+                throw new NotSupportedException("A two-dimensional coordinate system is required.");
+            double xFactor = 0, yFactor = 0;
+            byte* unitName = null;
+            byte* unitCode = null;
+            if (ProjNative.GetAxisInfo(ctx, cs, 0, null, null, null, &xFactor, &unitName, null, &unitCode) == 0 ||
+                ProjNative.GetAxisInfo(ctx, cs, 1, null, null, null, &yFactor, null, null, null) == 0 ||
+                !double.IsFinite(xFactor) || xFactor <= 0 || xFactor != yFactor)
+                throw new NotSupportedException("The two CRS axes must use the same known unit.");
+            if (type == 12)
+            {
+                // PROJ's visualization-normalized operations use longitude/latitude in degrees.
+                // Reject other angular units rather than silently misinterpreting source files.
+                if (Math.Abs(xFactor - Math.PI / 180) > 1e-14)
+                    throw new NotSupportedException("Geographic CRS with non-degree angular units are not supported.");
+                return new CoordinateUnit("°", true, xFactor);
+            }
+            var name = unitName == null ? null : Marshal.PtrToStringUTF8((nint)unitName);
+            var code = unitCode == null ? null : Marshal.PtrToStringUTF8((nint)unitCode);
+            var symbol = code switch { "9001" => "m", "9002" => "ft", "9003" => "US survey ft", _ => name };
+            if (string.IsNullOrWhiteSpace(symbol))
+                throw new NotSupportedException("Unknown projected CRS unit.");
+            return new CoordinateUnit(symbol, false, xFactor);
+        }
+        finally
+        {
+            if (cs != null) ProjNative.Destroy(cs);
+            if (obj != null) ProjNative.Destroy(obj);
+            ProjNative.ContextDestroy(ctx);
+        }
+    }
 }

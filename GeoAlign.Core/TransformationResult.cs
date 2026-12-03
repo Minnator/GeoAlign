@@ -24,14 +24,18 @@ public sealed class TransformationResult
     public string? InputCrs { get; }
     public string? OutputCrs { get; }
     public Transform2D? Alignment { get; }
+    public CoordinateUnit? InputUnit { get; }
+    public CoordinateUnit? OutputUnit { get; }
     public double? Rmse { get; }
+    public bool OutputCrsAssumed { get; }
     public IReadOnlyList<TransformedPoint> Points { get; }
     public int UsedControlPoints { get; }
     public bool RequiresReprojection => Mode != TransformationMode.AlignmentOnly;
 
     private TransformationResult(TransformationMode mode, TransformModel? model,
         string sourceCrs, string targetCrs, string? inputCrs, string? outputCrs,
-        Transform2D? alignment, double? rmse, TransformedPoint[] points)
+        Transform2D? alignment, double? rmse, TransformedPoint[] points,
+        CoordinateUnit? inputUnit, CoordinateUnit? outputUnit, bool outputCrsAssumed)
     {
         Mode = mode;
         Model = model;
@@ -40,6 +44,9 @@ public sealed class TransformationResult
         InputCrs = inputCrs;
         OutputCrs = outputCrs;
         Alignment = alignment;
+        InputUnit = inputUnit;
+        OutputUnit = outputUnit;
+        OutputCrsAssumed = outputCrsAssumed;
         Rmse = rmse;
         Points = Array.AsReadOnly(points);
         UsedControlPoints = points.Count(p => p.UsedForAlignment);
@@ -62,6 +69,7 @@ public sealed class TransformationResult
         {
             var matched = pipeline.RequiresAlignment && matches.TryGetValue(i, out _);
             var match = matched ? matches[i] : default;
+            if (matched) CoordinateUnit.Validate(match.Reference, pipeline.OutputUnit, "Reference");
             rows[i] = new TransformedPoint(source[i].Id, source[i].Coordinates,
                 coordinates[i], matched ? match.Reference : null, matched && match.IsEnabled);
             if (rows[i].Residual is double residual && !double.IsFinite(residual))
@@ -71,7 +79,8 @@ public sealed class TransformationResult
         return new TransformationResult(pipeline.Mode, model, sourceCrs, targetCrs,
             pipeline.RequiresReprojection ? sourceCrs : detectedSourceCrs,
             pipeline.RequiresReprojection ? targetCrs : detectedReferenceCrs ?? detectedSourceCrs,
-            alignment, rmse, rows);
+            alignment, rmse, rows, pipeline.InputUnit, pipeline.OutputUnit,
+            !pipeline.RequiresReprojection && detectedSourceCrs is not null && detectedReferenceCrs is null);
     }
 
     public NamedPoint[] ToNamedPoints() =>

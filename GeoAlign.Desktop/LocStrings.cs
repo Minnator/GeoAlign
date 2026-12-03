@@ -1,17 +1,9 @@
-﻿#region
-
 using System.ComponentModel;
 using GeoAlign.Core;
 
-#endregion
-
 namespace GeoAlign.Desktop;
 
-public enum AppLanguage
-{
-   English,
-   Deutsch,
-}
+public enum AppLanguage { English, Deutsch }
 
 public sealed class LocStrings : INotifyPropertyChanged
 {
@@ -20,201 +12,28 @@ public sealed class LocStrings : INotifyPropertyChanged
       get => field;
       set
       {
-         if (field == value)
-            return;
-
+         if (field == value) return;
          field = value;
          PropertyChanged?.Invoke(this, new(string.Empty));
       }
    } = AppLanguage.English;
-
    private bool De => Language == AppLanguage.Deutsch;
 
    public string WindowTitle => De ? "GeoAlign — Koordinatenanpassung & Umprojektion" : "GeoAlign — Coordinate Alignment & Reprojection";
-   public string SourceHeader =>
-    De ? "QUELLDATENSATZ" : "SOURCE DATASET";
-   public string ReferenceHeader => De ? "REFERENZDATENSATZ (PASS- / FIXPUNKTE)" : "REFERENCE DATASET (CONTROL POINTS)";
+   public string SourceHeader => De ? "QUELLDATENSATZ" : "SOURCE DATASET";
+   public string ReferenceHeader => De ? "REFERENZDATENSATZ" : "REFERENCE DATASET";
    public string NoFileLoaded => De ? "Keine Datei geladen" : "No file loaded";
-   public string SelectSourceHint =>
-    De ? "Quelldatensatz auswählen" : "Select the source dataset";
-   public string SelectRefHint => De ? "Referenz-CSV mit bekannten Fixpunkten auswählen" : "Select the trusted control-point CSV";
+   public string SelectSourceHint => De ? "Quelldatensatz auswählen" : "Select the source dataset";
+   public string SelectRefHint => De ? "Referenzdatensatz auswählen" : "Select the reference dataset";
    public string OpenSource => De ? "Quelle öffnen..." : "Open Source...";
    public string OpenReference => De ? "Referenz öffnen..." : "Open Reference...";
    public string ModelLabel => De ? "Modell:" : "Model:";
-
-public string ModeLabel =>
-    De ? "Modus:" : "Mode:";
-
-public string TipMode =>
-    De
-        ? "Wählt zwischen Umprojektion, geometrischer Einpassung und kombinierter Transformation."
-        : "Select reprojection, geometric alignment or combined transformation.";
-
-public string ReprojectionDescription =>
-    De
-        ? "Transformiert Koordinaten zwischen zwei Koordinatenbezugssystemen. Keine Fixpunkte erforderlich."
-        : "Transforms coordinates between two coordinate reference systems. No control points required.";
-
-public string GetModeLabel(TransformationMode mode) =>
-    (mode, De) switch
-    {
-        (TransformationMode.ReprojectionOnly, true)
-            => "Nur Umprojektion",
-
-        (TransformationMode.AlignmentOnly, true)
-            => "Nur Einpassung",
-
-        (TransformationMode.Combined, true)
-            => "Kombinierte Transformation",
-
-        (TransformationMode.ReprojectionOnly, false)
-            => "Reprojection only",
-
-        (TransformationMode.AlignmentOnly, false)
-            => "Alignment only",
-
-        (TransformationMode.Combined, false)
-            => "Combined transformation",
-
-        _ => string.Empty
-    };
-
+   public string ModeLabel => De ? "Modus:" : "Mode:";
    public string SourceCrsLabel => De ? "Quell-KBS:" : "Source CRS:";
    public string TargetCrsLabel => De ? "Ziel-KBS:" : "Target CRS:";
    public string Calculate => De ? "Berechnen" : "Calculate";
    public string Export => De ? "Exportieren..." : "Export...";
    public string Help => De ? "Hilfe" : "Help";
-
-   public string ColUse => De ? "Aktiv" : "Use";
-   public string ColId => De ? "Punkt-ID" : "Point ID";
-   public string ColSourceX => De ? "Quelle X" : "Source X";
-   public string ColSourceY => De ? "Quelle Y" : "Source Y";
-   public string ColTargetX => De ? "Ziel X" : "Target X";
-   public string ColTargetY => De ? "Ziel Y" : "Target Y";
-   public string ColResidual => De ? "Restklaffung" : "Residual";
-
-   public string TipOpenSource => De
-                                     ? "Lädt den zu transformierenden Quelldatensatz."
-                                     : "Load the source dataset to be transformed.";
-   public string TipOpenReference => De
-                                        ? "Lädt die Referenz-CSV-Datei (ID,X,Y) mit den bekannten Soll-Koordinaten der Fixpunkte."
-                                        : "Load the trusted reference CSV file (ID,X,Y) with known fix point coordinates.";
-   public string TipModel => De
-                                  ? "Wählt das mathematische Transformationsmodell für die Einpassung."
-                                  : "Select the mathematical transformation model used to fit the fix points.";
-   public string TipSourceCrs => De
-                                     ? "Koordinatenbezugssystem des Quelldatensatzes."
-                                     : "Coordinate reference system of the source dataset.";
-   public string TipTargetCrs => De
-                                     ? "Gewünschtes Ziel-Koordinatenbezugssystem."
-                                     : "Desired target coordinate reference system.";
-   public string TipCalculate => De
-                                     ? "Berechnet oder validiert die Transformation entsprechend dem gewählten Modus."
-                                     : "Calculate or validate the transformation according to the selected mode.";
-   public string TipExport => De
-                                 ? "Wendet die berechnete Transformation auf alle Punkte der Quelldatei an und speichert das Ergebnis als CSV."
-                                 : "Apply the solved transformation to every point in the source dataset and save as CSV.";
-   public string TipRmse => De
-                               ? "Mittlerer quadratischer Fehler (RMSE) über alle aktiven Fixpunkte. Kleinere Werte bedeuten eine bessere Passung."
-                               : "Root Mean Square Error across all checked fix points. Lower values indicate a tighter fit.";
-   public string TipUse => De
-                              ? "Ausreißer mit hoher Restklaffung abwählen und erneut auf 'Berechnen' klicken."
-                              : "Uncheck outlier points with high residuals and click Calculate again.";
-
-   public string HelpTitle => De ? "GeoAlign — Kurzanleitung" : "GeoAlign — Quick Guide";
-   public string HelpClose => De ? "Schließen" : "Close";
-   public string HelpBody => De
-    ? """
-      1. Transformationsmodus wählen
-
-      Nur Umprojektion:
-      Transformiert Koordinaten zwischen zwei
-      Koordinatenbezugssystemen. Keine Fixpunkte erforderlich.
-
-      Nur Einpassung:
-      Geometrische Transformation anhand bekannter Fixpunkte.
-      Keine Umprojektion.
-
-      Kombinierte Transformation:
-      Zuerst Umprojektion, anschließend geometrische Einpassung.
-
-      2. Datensätze laden
-
-      Quelldatensatz: Alle zu transformierenden Punkte.
-      Referenzdatensatz: Bekannte Soll-Koordinaten.
-      Nur bei geometrischer Einpassung erforderlich.
-
-      3. Einstellungen wählen
-
-      Bei Umprojektion Quell-KBS und Ziel-KBS auswählen.
-
-      Bei Einpassung ein Transformationsmodell auswählen:
-      - Rigid: Verschiebung und Drehung (mind. 2 Fixpunkte).
-      - Helmert: Zusätzlich einheitlicher Maßstab
-        (mind. 2 Fixpunkte).
-      - Affine: Skalierung und Scherung
-        (mind. 3 nicht-kollineare Fixpunkte).
-
-      4. Berechnen
-
-      Transformation berechnen und gegebenenfalls RMSE
-      sowie Restklaffungen überprüfen.
-      Auffällige Fixpunkte können abgewählt werden.
-
-      Nach Änderungen an den Einstellungen muss erneut
-      berechnet werden.
-
-      5. Exportieren
-
-      Speichert den transformierten Datensatz.
-      Bei bestimmten KBS-Wechseln ist derzeit nur CSV
-      als Ausgabeformat verfügbar.
-      """
-    : """
-      1. Select transformation mode
-
-      Reprojection only:
-      Transforms coordinates between coordinate reference
-      systems. No control points required.
-
-      Alignment only:
-      Geometric transformation using known control points.
-      No reprojection.
-
-      Combined transformation:
-      Reprojection followed by geometric alignment.
-
-      2. Load datasets
-
-      Source dataset: All points to be transformed.
-      Reference dataset: Known target coordinates.
-      Required for geometric alignment only.
-
-      3. Configure transformation
-
-      For reprojection, select source and target CRS.
-
-      For alignment, select a transformation model:
-      - Rigid: Translation and rotation (min. 2 points).
-      - Helmert: Additional uniform scale (min. 2 points).
-      - Affine: Scaling and shear
-        (min. 3 non-collinear points).
-
-      4. Calculate
-
-      Calculate the transformation and inspect RMSE and
-      residuals where applicable.
-      Suspicious control points can be disabled.
-
-      Recalculate after changing transformation settings.
-
-      5. Export
-
-      Save the transformed dataset.
-      For certain CRS changes, CSV is currently the
-      only supported output format.
-      """;
-   
    public string UseLabel => De ? "Aktiv" : "Use";
    public string PointIdLabel => De ? "Punkt-ID" : "Point ID";
    public string SourceXLabel => De ? "Quelle X" : "Source X";
@@ -222,25 +41,116 @@ public string GetModeLabel(TransformationMode mode) =>
    public string TargetXLabel => De ? "Ziel X" : "Target X";
    public string TargetYLabel => De ? "Ziel Y" : "Target Y";
    public string ResidualLabel => De ? "Restklaffung" : "Residual";
+   public string ColUse => UseLabel;
+   public string ColId => PointIdLabel;
+   public string ColSourceX => SourceXLabel;
+   public string ColSourceY => SourceYLabel;
+   public string ColTargetX => TargetXLabel;
+   public string ColTargetY => TargetYLabel;
+   public string ColResidual => ResidualLabel;
 
-   public string TipUsePoint => De
-                                   ? "Ausreißer mit hoher Restklaffung abwählen und erneut auf 'Berechnen' klicken."
-                                   : "Uncheck outlier points with high residuals and click Calculate again.";
-
-   public string TipResidual => De
-                                   ? "Euklidischer Abstandsfehler zwischen transformiertem Quellpunkt und Zielpunkt."
-                                   : "Euclidean distance error between the transformed source point and the target point.";
+   public string TipMode => De ? "Wählt zwischen Umprojektion, Einpassung und kombinierter Transformation." : "Select reprojection, alignment or combined transformation.";
+   public string ReprojectionDescription => De ? "Koordinaten in ein anderes KBS umrechnen. Keine Passpunkte erforderlich." : "Transform coordinates into a different CRS. No control points required.";
+   public string GetModeLabel(TransformationMode mode) => (mode, De) switch
+   {
+      (TransformationMode.ReprojectionOnly, true) => "Nur Umprojektion",
+      (TransformationMode.AlignmentOnly, true) => "Nur Einpassung",
+      (TransformationMode.Combined, true) => "Kombinierte Transformation",
+      (TransformationMode.ReprojectionOnly, false) => "Reprojection only",
+      (TransformationMode.AlignmentOnly, false) => "Alignment only",
+      (TransformationMode.Combined, false) => "Combined transformation",
+      _ => string.Empty
+   };
+   public string TipOpenSource => De ? "Lädt den zu transformierenden Quelldatensatz." : "Load the source dataset to be transformed.";
+   public string TipOpenReference => De ? "Lädt bekannte Soll-Koordinaten der Passpunkte." : "Load known reference coordinates for control points.";
+   public string TipModel => De ? "Mathematisches Modell für die Einpassung." : "Mathematical alignment model.";
+   public string TipSourceCrs => De ? "KBS der Quelle. Metadaten werden automatisch erkannt, falls möglich." : "Source CRS; detected from metadata when possible.";
+   public string TipTargetCrs => De ? "KBS der Zielkoordinaten bzw. der Referenz." : "CRS of the output or reference coordinates.";
+   public string TipCalculate => De ? "Berechnet die Transformation und aktualisiert Tabelle und Grafik." : "Calculate the transformation and refresh the table and plot.";
+   public string TipExport => De ? "Exportiert die berechneten Punkte oder ein unterstütztes Originalformat." : "Export the calculated points or a supported original format.";
+   public string TipRmse => De ? "Wurzel des Mittels der quadrierten euklidischen Abweichungen aktiver Passpunkte in Ziel-Koordinateneinheiten. Grad ist keine geodätische Entfernung." : "Root mean square Euclidean residual of enabled control points in target-coordinate units. Degrees are not geodesic distance.";
+   public string TipResidual => De ? "Euklidische Restklaffung in Ziel-Koordinateneinheiten. Deaktivierte Passpunkte werden nicht in den RMSE einbezogen." : "Euclidean residual in target-coordinate units. Excluded control points do not contribute to RMSE.";
+   public string TipUse => De ? "Passpunkte bei Bedarf abwählen und erneut berechnen." : "Disable control points if needed and recalculate.";
+   public string TipUsePoint => TipUse;
 
    public string GetModelDescription(TransformModel model) => (model, De) switch
    {
-      (TransformModel.Rigid, true) => "Rigid (2D): Verschiebung und Drehung. Erhält exakte Längen und Winkel (mind. 2 Fixpunkte).",
-      (TransformModel.Helmert, true) => "Helmert (Ähnlichkeit): Verschiebung, Drehung und einheitlicher Maßstab. Erhält Formen (mind. 2 Fixpunkte).",
-      (TransformModel.Affine, true) => "Affine (2D): Verschiebung, Drehung, getrennte X/Y-Skalierung und Scherung (mind. 3 nicht-kollineare Fixpunkte).",
-      (TransformModel.Rigid, false) => "Rigid (2D): Shifts and rotates only. Preserves exact distances and angles (min. 2 fix points).",
-      (TransformModel.Helmert, false) => "Helmert (Similarity): Shifts, rotates, and applies uniform scale. Preserves shapes (min. 2 fix points).",
-      (TransformModel.Affine, false) => "Affine (2D): Shifts, rotates, scales X/Y independently, and corrects shear (min. 3 non-collinear fix points).",
-      _ => string.Empty,
+      (TransformModel.Rigid, true) => "Rigid: Drehung und Verschiebung (mind. 2 Passpunkte).",
+      (TransformModel.Helmert, true) => "Helmert: zusätzlich einheitlicher Maßstab (mind. 2 Passpunkte).",
+      (TransformModel.Affine, true) => "Affine: Skalierung und Scherung (mind. 3 nicht-kollineare Passpunkte).",
+      (TransformModel.Rigid, false) => "Rigid: rotation and translation (at least 2 control points).",
+      (TransformModel.Helmert, false) => "Helmert: additional uniform scale (at least 2 control points).",
+      (TransformModel.Affine, false) => "Affine: scale and shear (at least 3 non-collinear control points).",
+      _ => string.Empty
    };
+   public string HelpTitle => De ? "GeoAlign — Kurzanleitung" : "GeoAlign — Quick Guide";
+   public string HelpClose => De ? "Schließen" : "Close";
+   public string HelpBody => De
+      ? """
+        1. Modus wählen
+        Nur Umprojektion: KBS-Wechsel ohne Passpunkte.
+        Nur Einpassung: geometrische Transformation anhand gemeinsamer Punkt-IDs.
+        Kombiniert: zuerst Umprojektion, danach Einpassung.
 
+        2. Dateien laden
+        Quelle: zu transformierende Punkte. Referenz: bekannte Soll-Punkte.
+        CRS-Metadaten werden, falls eindeutig, automatisch erkannt.
+        Bei CSV/TXT/XYZ muss das CRS bei Umprojektion manuell gewählt werden.
+        Bei reiner Einpassung wird ein gemeinsames Koordinatenbezugssystem vorausgesetzt.
+
+        3. Modell auswählen
+        Rigid: Drehung und Verschiebung (mind. 2 Passpunkte).
+        Helmert: zusätzlich einheitlicher Maßstab (mind. 2 Passpunkte).
+        Affine: Skalierung und Scherung (mind. 3 nicht-kollineare Passpunkte).
+
+        4. Berechnen und prüfen
+        Die Punkttabelle zeigt Original, Ergebnis, Referenz und Restklaffung.
+        Die Grafik erlaubt Mausrad-Zoom, Ziehen und Zurücksetzen.
+        Fehlerpfeile können zur Sichtbarkeit vergrößert werden.
+        Auffällige Passpunkte werden nur markiert, nicht automatisch ausgeschlossen.
+        RMSE gilt für aktive Passpunkte in Ziel-Koordinateneinheiten.
+        Die Transformationsdetails zeigen Parameter und Matrix der Einpassung.
+        Nach geänderten Einstellungen erneut berechnen.
+
+        5. Exportieren
+        CSV enthält berechnete Punktkoordinaten, keine vollständigen Geometrieattribute.
+        Originalformate werden bei unterstützten Geometrien und CRS angeboten.
+        GeoJSON, GPX und KML erfordern geografische WGS84-Koordinaten.
+        Shapefile/GeoPackage benötigen einen neuen Zieldateinamen.
+        Bei nicht unterstützten GeoPackage-Erweiterungen ist CSV eine Alternative.
+        """
+      : """
+        1. Select the mode
+        Reprojection only: change CRS without control points.
+        Alignment only: geometric alignment using matching point IDs.
+        Combined: reprojection followed by alignment.
+
+        2. Load datasets
+        Source: points to transform. Reference: known target points.
+        CRS metadata is detected automatically when unambiguous.
+        CSV/TXT/XYZ require manual CRS selection for reprojection.
+        Alignment only assumes a common coordinate reference system.
+
+        3. Select the model
+        Rigid: rotation and translation (at least 2 control points).
+        Helmert: additionally uniform scale (at least 2 control points).
+        Affine: scale and shear (at least 3 non-collinear control points).
+
+        4. Calculate and inspect
+        The point table shows original, result, reference and residual.
+        Scroll to zoom, drag to pan, or reset the plot.
+        Residual vectors can be magnified for visibility.
+        Flagged control points are not automatically excluded.
+        RMSE uses enabled control points and target-coordinate units.
+        Transformation details show alignment parameters and matrix.
+        Recalculate after changing settings.
+
+        5. Export
+        CSV contains calculated point coordinates, not complete geometry attributes.
+        Original formats are offered for supported geometry and CRS combinations.
+        GeoJSON, GPX and KML require geographic WGS84 coordinates.
+        Shapefile/GeoPackage exports require a new output filename.
+        For unsupported GeoPackage extensions, CSV is an alternative.
+        """;
    public event PropertyChangedEventHandler? PropertyChanged;
 }
