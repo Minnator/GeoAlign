@@ -1,5 +1,9 @@
-﻿using System.Runtime.InteropServices;
+﻿#region
+
+using System.Runtime.InteropServices;
 using NUnit.Framework;
+
+#endregion
 
 namespace GeoAlign.Tests;
 
@@ -12,11 +16,7 @@ public sealed class CsvCoordinateIoTests
       var tempFile = Path.GetTempFileName();
       try
       {
-         List<NamedPoint> input =
-         [
-            new("GCP_01", new(720000.123456, 6175000.654321)),
-            new("PT_101", new(720087.036000, 6175050.250000))
-         ];
+         List<NamedPoint> input = [new("GCP_01", new(720000.123456, 6175000.654321)), new("PT_101", new(720087.036000, 6175050.250000))];
 
          CsvCoordinateIo.WriteCsv(tempFile, CollectionsMarshal.AsSpan(input));
          var output = CsvCoordinateIo.ReadCsv(tempFile);

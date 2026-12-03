@@ -2,9 +2,8 @@
 
 public readonly record struct Transform2D(double A, double B, double Tx, double C, double D, double Ty)
 {
-   public Point2D Apply(Point2D p) => new(
-                                          (A * p.X) + (B * p.Y) + Tx,
-                                          (C * p.X) + (D * p.Y) + Ty);
+   public Point2D Apply(Point2D p) => new(A * p.X + B * p.Y + Tx,
+                                          C * p.X + D * p.Y + Ty);
 
    public void ApplyInPlace(Span<Point2D> points)
    {
@@ -12,9 +11,8 @@ public readonly record struct Transform2D(double A, double B, double Tx, double 
       {
          var x = points[i].X;
          var y = points[i].Y;
-         points[i] = new Point2D(
-                                 (A * x) + (B * y) + Tx,
-                                 (C * x) + (D * y) + Ty);
+         points[i] = new(A * x + B * y + Tx,
+                         C * x + D * y + Ty);
       }
    }
 }

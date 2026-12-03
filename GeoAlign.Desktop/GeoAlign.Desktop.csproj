@@ -5,23 +5,32 @@
         <LangVersion>15</LangVersion>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
-        <PublishAot>true</PublishAot>
         <InvariantGlobalization>true</InvariantGlobalization>
         <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
         <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="Avalonia" Version="11.2.5" />
-        <PackageReference Include="Avalonia.Desktop" Version="11.2.5" />
-        <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.5" />
-        <PackageReference Include="Avalonia.Fonts.Inter" Version="11.2.5" />
-        <PackageReference Include="Tmds.DBus.Protocol" Version="0.21.3" />
+        <PackageReference Include="Avalonia" Version="11.2.5"/>
+        <PackageReference Include="Avalonia.Desktop" Version="11.2.5"/>
+        <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.5"/>
+        <PackageReference Include="Avalonia.Fonts.Inter" Version="11.2.5"/>
+        <PackageReference Include="Tmds.DBus.Protocol" Version="0.21.3"/>
     </ItemGroup>
 
     <ItemGroup>
-        <ProjectReference Include="..\GeoAlign.Core\GeoAlign.Core.csproj" />
+        <ProjectReference Include="..\GeoAlign.Core\GeoAlign.Core.csproj"/>
     </ItemGroup>
 
-    <Import Project="..\NativeLibraries.targets" />
+    <Import Project="..\NativeLibraries.targets"/>
+
+    <Target Name="TrimUnusedGdalData" AfterTargets="ComputeFilesToPublish">
+        <ItemGroup>
+            <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                                   Condition="$([System.String]::new('%(Filename)').StartsWith('grib2_'))
+                or '%(Extension)' == '.gfs'
+                or '%(Extension)' == '.xsd'
+                or '%(Extension)' == '.svg'" />
+        </ItemGroup>
+    </Target>
 </Project>

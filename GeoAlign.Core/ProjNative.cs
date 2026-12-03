@@ -82,10 +82,14 @@ internal static unsafe partial class ProjNative
    [LibraryImport(LIB_NAME, EntryPoint = "proj_as_wkt")]
    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
    public static partial byte* AsWkt(void* ctx, void* obj, int type, byte** options);
+
    [LibraryImport(LIB_NAME, EntryPoint = "proj_identify", StringMarshalling = StringMarshalling.Utf8)]
    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-   public static partial void* Identify(void* ctx, void* obj, string authority,
-      byte** options, int** confidence);
+   public static partial void* Identify(void* ctx,
+                                        void* obj,
+                                        string authority,
+                                        byte** options,
+                                        int** confidence);
 
    [LibraryImport(LIB_NAME, EntryPoint = "proj_list_get_count")]
    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
@@ -110,6 +114,7 @@ internal static unsafe partial class ProjNative
    [LibraryImport(LIB_NAME, EntryPoint = "proj_get_type")]
    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
    public static partial int GetObjectType(void* obj);
+
    [LibraryImport(LIB_NAME, EntryPoint = "proj_crs_get_coordinate_system")]
    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
    public static partial void* GetCoordinateSystem(void* ctx, void* crs);
@@ -120,9 +125,17 @@ internal static unsafe partial class ProjNative
 
    [LibraryImport(LIB_NAME, EntryPoint = "proj_cs_get_axis_info")]
    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-   public static partial int GetAxisInfo(void* ctx, void* cs, int index,
-       byte** name, byte** abbreviation, byte** direction, double* factor,
-       byte** unitName, byte** unitAuthority, byte** unitCode);
+   public static partial int GetAxisInfo(void* ctx,
+                                         void* cs,
+                                         int index,
+                                         byte** name,
+                                         byte** abbreviation,
+                                         byte** direction,
+                                         double* factor,
+                                         byte** unitName,
+                                         byte** unitAuthority,
+                                         byte** unitCode);
+
    [LibraryImport(LIB_NAME, EntryPoint = "proj_errno_reset")]
    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
    public static partial int ResetError(void* obj);

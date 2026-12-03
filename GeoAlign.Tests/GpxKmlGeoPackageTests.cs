@@ -137,30 +137,24 @@ public sealed unsafe partial class GpxKmlGeoPackageTests
 
    private static void VerifyProjTransformation()
    {
-      var dataDir = Path.Combine(
-         AppContext.BaseDirectory, "proj_data");
+      var dataDir = Path.Combine(AppContext.BaseDirectory, "proj_data");
 
-      using var transform = ProjTransform.Create(
-         "EPSG:4326", "EPSG:25832", dataDir);
+      using var transform = ProjTransform.Create("EPSG:4326", "EPSG:25832", dataDir);
 
-      var points = new Point2D[]
-      {
-         new Point2D(9.0, 49.0)
-      };
+      var points = new Point2D[] { new(9.0, 49.0) };
 
       var count = transform.TransformInPlace(points);
 
       Assert.That(count, Is.EqualTo((nuint)1));
       Assert.That(points[0].X,
-         Is.EqualTo(500000.0).Within(0.01));
+                  Is.EqualTo(500000.0).Within(0.01));
       Assert.That(points[0].Y,
-         Is.EqualTo(5427455.781077).Within(0.01));
+                  Is.EqualTo(5427455.781077).Within(0.01));
    }
 
    private static void VerifySqliteGeoPackage()
    {
-      var path = Path.Combine(
-         Path.GetTempPath(), $"{Guid.NewGuid():N}.gpkg");
+      var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.gpkg");
 
       try
       {
@@ -170,9 +164,9 @@ public sealed unsafe partial class GpxKmlGeoPackageTests
 
          Assert.That(points, Has.Count.EqualTo(1));
          Assert.That(points[0].Coordinates.X,
-            Is.EqualTo(100.0).Within(1e-9));
+                     Is.EqualTo(100.0).Within(1e-9));
          Assert.That(points[0].Coordinates.Y,
-            Is.EqualTo(200.0).Within(1e-9));
+                     Is.EqualTo(200.0).Within(1e-9));
       }
       finally
       {
@@ -216,46 +210,47 @@ public sealed unsafe partial class GpxKmlGeoPackageTests
 
       try
       {
-         Assert.That(openResult, Is.EqualTo(0),
-            "Failed to open SQLite test database.");
+         Assert.That(openResult,
+                     Is.EqualTo(0),
+                     "Failed to open SQLite test database.");
 
          ExecuteSqlChecked(db,
-            """
-            CREATE TABLE gpkg_spatial_ref_sys (
-                srs_id INTEGER PRIMARY KEY,
-                definition TEXT NOT NULL
-            );
+                           """
+                           CREATE TABLE gpkg_spatial_ref_sys (
+                               srs_id INTEGER PRIMARY KEY,
+                               definition TEXT NOT NULL
+                           );
 
-            INSERT INTO gpkg_spatial_ref_sys VALUES (-1, 'undefined');
+                           INSERT INTO gpkg_spatial_ref_sys VALUES (-1, 'undefined');
 
-            CREATE TABLE gpkg_contents (
-                table_name TEXT PRIMARY KEY,
-                data_type TEXT,
-                srs_id INTEGER,
-                min_x REAL,
-                min_y REAL,
-                max_x REAL,
-                max_y REAL,
-                last_change TEXT
-            );
+                           CREATE TABLE gpkg_contents (
+                               table_name TEXT PRIMARY KEY,
+                               data_type TEXT,
+                               srs_id INTEGER,
+                               min_x REAL,
+                               min_y REAL,
+                               max_x REAL,
+                               max_y REAL,
+                               last_change TEXT
+                           );
 
-            INSERT INTO gpkg_contents (table_name, data_type, srs_id)
-            VALUES ('points', 'features', -1);
+                           INSERT INTO gpkg_contents (table_name, data_type, srs_id)
+                           VALUES ('points', 'features', -1);
 
-            CREATE TABLE gpkg_geometry_columns (
-                table_name TEXT,
-                column_name TEXT,
-                srs_id INTEGER
-            );
+                           CREATE TABLE gpkg_geometry_columns (
+                               table_name TEXT,
+                               column_name TEXT,
+                               srs_id INTEGER
+                           );
 
-            INSERT INTO gpkg_geometry_columns VALUES ('points', 'geom', -1);
-            """);
-
-         ExecuteSqlChecked(db,
-            "CREATE TABLE points (geom BLOB);");
+                           INSERT INTO gpkg_geometry_columns VALUES ('points', 'geom', -1);
+                           """);
 
          ExecuteSqlChecked(db,
-            $"INSERT INTO points VALUES (X'{hex}');");
+                           "CREATE TABLE points (geom BLOB);");
+
+         ExecuteSqlChecked(db,
+                           $"INSERT INTO points VALUES (X'{hex}');");
       }
       finally
       {
@@ -263,15 +258,17 @@ public sealed unsafe partial class GpxKmlGeoPackageTests
             closeResult = SqliteClose(db);
       }
 
-      Assert.That(closeResult, Is.EqualTo(0),
-         "Failed to close SQLite test database.");
+      Assert.That(closeResult,
+                  Is.EqualTo(0),
+                  "Failed to close SQLite test database.");
    }
 
    private static void ExecuteSqlChecked(void* db, string sql)
    {
       var result = SqliteExec(db, sql, null, null, null);
 
-      Assert.That(result, Is.EqualTo(0),
-         $"SQLite statement failed: {sql}");
+      Assert.That(result,
+                  Is.EqualTo(0),
+                  $"SQLite statement failed: {sql}");
    }
 }

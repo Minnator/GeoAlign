@@ -1,6 +1,10 @@
+#region
+
 using System.Text;
 using GeoAlign.Core;
 using NUnit.Framework;
+
+#endregion
 
 namespace GeoAlign.Tests;
 
@@ -17,19 +21,20 @@ public sealed class GeoJsonEncodingTests
          var input = Path.Combine(dir.FullName, "input.geojson");
          var output = Path.Combine(dir.FullName, "output.geojson");
          File.WriteAllText(input,
-            """
-            {
-              "type": "FeatureCollection",
-              "features": [
-                {
-                  "type": "Feature",
-                  "id": "GCP_01",
-                  "properties": {},
-                  "geometry": { "type": "Point", "coordinates": [9.0, 49.0] }
-                }
-              ]
-            }
-            """, new UTF8Encoding(withBom));
+                           """
+                           {
+                             "type": "FeatureCollection",
+                             "features": [
+                               {
+                                 "type": "Feature",
+                                 "id": "GCP_01",
+                                 "properties": {},
+                                 "geometry": { "type": "Point", "coordinates": [9.0, 49.0] }
+                               }
+                             ]
+                           }
+                           """,
+                           new UTF8Encoding(withBom));
 
          Assert.That(HasUtf8Bom(input), Is.EqualTo(withBom));
          var points = GeoJsonIo.ReadPointFeatures(input);
@@ -54,7 +59,9 @@ public sealed class GeoJsonEncodingTests
    private static bool HasUtf8Bom(string path)
    {
       var bytes = File.ReadAllBytes(path);
-      return bytes.Length >= 3 && bytes[0] == 0xEF &&
-             bytes[1] == 0xBB && bytes[2] == 0xBF;
+      return bytes.Length >= 3 &&
+             bytes[0] == 0xEF &&
+             bytes[1] == 0xBB &&
+             bytes[2] == 0xBF;
    }
 }
