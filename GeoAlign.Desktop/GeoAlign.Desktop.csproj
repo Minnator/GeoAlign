@@ -30,7 +30,7 @@
                                    Condition="$([System.String]::new('%(Filename)').StartsWith('grib2_'))
                 or '%(Extension)' == '.gfs'
                 or '%(Extension)' == '.xsd'
-                or '%(Extension)' == '.svg'" />
+                or '%(Extension)' == '.svg'"/>
         </ItemGroup>
     </Target>
 </Project>

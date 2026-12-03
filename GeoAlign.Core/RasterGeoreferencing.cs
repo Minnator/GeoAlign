@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Xml.Linq;
 using MaxRev.Gdal.Core;
 using OSGeo.GDAL;
+
 // ReSharper disable CyclomaticComplexity
 
 #endregion

@@ -82,11 +82,12 @@
                                     <TextBlock Text = "{Binding ReferenceFileDetails}" FontSize = "12"
                                                Foreground = "{StaticResource LightGrayAccentColorBrush}" />
                                 </StackPanel>
-                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="10,0,0,0">
-                                    <Button Content="{Binding Loc.OpenReference}" Click="OnOpenReferenceClick"
-                                            ToolTip.Tip="{Binding Loc.TipOpenReference}" />
-                                    <Button Content="✕" Click="OnClearReferenceClick"
-                                            ToolTip.Tip="{Binding Loc.ClearReferenceTip}" />
+                                <StackPanel Grid.Column = "1" Orientation = "Horizontal" Spacing = "6"
+                                            VerticalAlignment = "Center" Margin = "10,0,0,0">
+                                    <Button Content = "{Binding Loc.OpenReference}" Click = "OnOpenReferenceClick"
+                                            ToolTip.Tip = "{Binding Loc.TipOpenReference}" />
+                                    <Button Content = "✕" Click = "OnClearReferenceClick"
+                                            ToolTip.Tip = "{Binding Loc.ClearReferenceTip}" />
                                 </StackPanel>
                             </Grid>
                         </Border>

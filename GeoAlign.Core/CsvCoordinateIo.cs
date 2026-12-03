@@ -172,8 +172,11 @@ public static class CsvCoordinateIo
             return false;
 
          if (delimiter != ' ')
+         {
             while (pos < line.Length && char.IsWhiteSpace(line[pos]) && line[pos] != delimiter)
                pos++;
+         }
+
          if (pos < line.Length && !IsSeparator(line[pos], delimiter))
             return false;
 

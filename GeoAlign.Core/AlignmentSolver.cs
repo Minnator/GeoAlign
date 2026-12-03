@@ -127,11 +127,13 @@ public static class AlignmentSolver
       // Scale the sum of squares to avoid needless overflow or underflow.
       double sum = 0;
       if (maximum != 0)
+      {
          for (var i = 0; i < n; i++)
          {
             var r = residuals[i] / maximum;
             sum += r * r;
          }
+      }
 
       rmse = maximum * Math.Sqrt(sum / n);
       return transform;

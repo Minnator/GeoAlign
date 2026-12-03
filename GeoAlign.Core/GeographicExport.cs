@@ -11,9 +11,7 @@ internal static class GeographicExport
           point.Y < -90 ||
           point.Y > 90 ||
           (gpx && point.X == 180))
-      {
          throw new InvalidDataException("Invalid WGS84 longitude or latitude. Export as CSV or choose a compatible CRS.");
-      }
    }
 
    public static Point2D Transform(double x,

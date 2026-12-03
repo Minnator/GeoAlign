@@ -1,5 +1,6 @@
 #region
 
+using System.ComponentModel;
 using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -22,7 +23,7 @@ internal sealed class RasterWorkspaceView : UserControl, IDisposable
 
    private readonly Button _openSource = new(),
                            _openReference = new();
-   
+
    private readonly Button _calculate = new(),
                            _export = new(),
                            _remove = new(),
@@ -171,7 +172,7 @@ internal sealed class RasterWorkspaceView : UserControl, IDisposable
       Nav(_toggle);
       Nav(_remove);
       Nav(_clearAll);
-      
+
       var topCard = new Border
       {
          Background = Brush.Parse("#222222"),
@@ -327,7 +328,7 @@ internal sealed class RasterWorkspaceView : UserControl, IDisposable
       };
       _model.SelectionChanged += (_, _) => OnControlPointsChanged(true);
       _target.TextChanged += (_, _) => OnControlPointsChanged(true);
-      
+
       _clearAll.Click += (_, _) =>
       {
          ClearPairs();
@@ -785,10 +786,10 @@ internal sealed class RasterWorkspaceView : UserControl, IDisposable
       }
       catch (Exception ex)
       {
-         var message = ex.InnerException is System.ComponentModel.Win32Exception
+         var message = ex.InnerException is Win32Exception
                           ? ex.Message
                           : ex.GetBaseException().Message;
-         SetStatus(message, error: true);
+         SetStatus(message, true);
       }
       finally
       {

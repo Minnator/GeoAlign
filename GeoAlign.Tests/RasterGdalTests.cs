@@ -1,11 +1,12 @@
 #region
 
 using System.Buffers.Binary;
-using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using GeoAlign.Core;
+using MaxRev.Gdal.Core;
 using NUnit.Framework;
+using OSGeo.GDAL;
 
 #endregion
 
@@ -68,27 +69,20 @@ public sealed class RasterGdalTests
                s.WriteByte((byte)((x * 3 + y * 5 + b * 40) % 250));
    }
 
-   private static async Task Translate(params string[] args)
+   private static Task Translate(params string[] args)
    {
-      var start = RasterGeoreferencing.CreateStartInfo("gdal_translate", args, Environment.GetEnvironmentVariable("GEOALIGN_GDAL_BIN"));
-      using var p = Process.Start(start)!;
-      p.StandardInput.Close();
-      var output = p.StandardOutput.ReadToEndAsync();
-      var errors = p.StandardError.ReadToEndAsync();
-      using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-      try
-      {
-         await p.WaitForExitAsync(timeout.Token);
-      }
-      catch
-      {
-         if (!p.HasExited)
-            p.Kill(true);
-         throw;
-      }
+      if (args.Length < 2)
+         throw new ArgumentException("Expected source and destination paths.", nameof(args));
 
-      await output;
-      Assert.That(p.ExitCode, Is.EqualTo(0), await errors);
+      var srcPath = args[^2];
+      var dstPath = args[^1];
+      var options = args[..^2];
+
+      GdalBase.ConfigureAll();
+      using var src = Gdal.Open(srcPath, Access.GA_ReadOnly) ?? throw new InvalidOperationException($"Cannot open '{srcPath}': {Gdal.GetLastErrorMsg()}");
+      using var dst = Gdal.wrapper_GDALTranslate(dstPath, src, new(options), null, null) ??
+                      throw new InvalidOperationException($"GDALTranslate failed: {Gdal.GetLastErrorMsg()}");
+      return Task.CompletedTask;
    }
 
    private static RasterControlPoint[] ControlPoints(RasterModel model) => new Point2D[]

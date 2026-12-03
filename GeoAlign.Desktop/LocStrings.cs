@@ -62,10 +62,9 @@ public sealed class LocStrings : INotifyPropertyChanged
 
    public string TipMode
       => De ? "Wählt zwischen Umprojektion, Einpassung und kombinierter Transformation." : "Select reprojection, alignment or combined transformation.";
-   public string ReprojectionDescription
-      => De
-            ? "Koordinaten in ein anderes KBS umrechnen. Keine Passpunkte erforderlich."
-            : "Transform coordinates into a different CRS. No control points required.";
+   public string ReprojectionDescription => De
+                                               ? "Koordinaten in ein anderes KBS umrechnen. Keine Passpunkte erforderlich."
+                                               : "Transform coordinates into a different CRS. No control points required.";
 
    public string GetModeLabel(TransformationMode mode) => (mode, De) switch
    {
@@ -88,14 +87,12 @@ public sealed class LocStrings : INotifyPropertyChanged
       => De ? "Berechnet die Transformation und aktualisiert Tabelle und Grafik." : "Calculate the transformation and refresh the table and plot.";
    public string TipExport
       => De ? "Exportiert die berechneten Punkte oder ein unterstütztes Originalformat." : "Export the calculated points or a supported original format.";
-   public string TipRmse
-      => De
-            ? "Wurzel des Mittels der quadrierten euklidischen Abweichungen aktiver Passpunkte in Ziel-Koordinateneinheiten. Grad ist keine geodätische Entfernung."
-            : "Root mean square Euclidean residual of enabled control points in target-coordinate units. Degrees are not geodesic distance.";
-   public string TipResidual
-      => De
-            ? "Euklidische Restklaffung in Ziel-Koordinateneinheiten. Deaktivierte Passpunkte werden nicht in den RMSE einbezogen."
-            : "Euclidean residual in target-coordinate units. Excluded control points do not contribute to RMSE.";
+   public string TipRmse => De
+                               ? "Wurzel des Mittels der quadrierten euklidischen Abweichungen aktiver Passpunkte in Ziel-Koordinateneinheiten. Grad ist keine geodätische Entfernung."
+                               : "Root mean square Euclidean residual of enabled control points in target-coordinate units. Degrees are not geodesic distance.";
+   public string TipResidual => De
+                                   ? "Euklidische Restklaffung in Ziel-Koordinateneinheiten. Deaktivierte Passpunkte werden nicht in den RMSE einbezogen."
+                                   : "Euclidean residual in target-coordinate units. Excluded control points do not contribute to RMSE.";
    public string TipUse => De ? "Passpunkte bei Bedarf abwählen und erneut berechnen." : "Disable control points if needed and recalculate.";
    public string TipUsePoint => TipUse;
 

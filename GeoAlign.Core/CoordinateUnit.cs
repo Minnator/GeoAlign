@@ -3,11 +3,11 @@ namespace GeoAlign.Core;
 /// <summary>Unit of an ordinary two-dimensional east/north or lon/lat coordinate system.</summary>
 public readonly record struct CoordinateUnit(string Symbol, bool IsAngular, double SiFactor)
 {
-    /// <summary>
-    ///    Checks finite values and, for degree coordinates, the legal lon/lat range.
-    ///    This is not a test of a projected CRS's area of use or of its correctness.
-    /// </summary>
-    public static void Validate(Point2D point, CoordinateUnit? unit, string role = "Coordinate")
+   /// <summary>
+   ///    Checks finite values and, for degree coordinates, the legal lon/lat range.
+   ///    This is not a test of a projected CRS's area of use or of its correctness.
+   /// </summary>
+   public static void Validate(Point2D point, CoordinateUnit? unit, string role = "Coordinate")
    {
       if (!double.IsFinite(point.X) || !double.IsFinite(point.Y))
          throw new InvalidDataException($"{role}: coordinates must be finite.");
