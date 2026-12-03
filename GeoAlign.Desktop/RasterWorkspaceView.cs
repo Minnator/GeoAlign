@@ -22,10 +22,11 @@ internal sealed class RasterWorkspaceView : UserControl, IDisposable
 
    private readonly Button _openSource = new(),
                            _openReference = new();
-
+   
    private readonly Button _calculate = new(),
                            _export = new(),
                            _remove = new(),
+                           _clearAll = new(),
                            _toggle = new(),
                            _undo = new(),
                            _cancel = new(),
@@ -169,7 +170,8 @@ internal sealed class RasterWorkspaceView : UserControl, IDisposable
       Nav(_undo);
       Nav(_toggle);
       Nav(_remove);
-
+      Nav(_clearAll);
+      
       var topCard = new Border
       {
          Background = Brush.Parse("#222222"),
@@ -325,6 +327,14 @@ internal sealed class RasterWorkspaceView : UserControl, IDisposable
       };
       _model.SelectionChanged += (_, _) => OnControlPointsChanged(true);
       _target.TextChanged += (_, _) => OnControlPointsChanged(true);
+      
+      _clearAll.Click += (_, _) =>
+      {
+         ClearPairs();
+         UpdateGridOptions();
+         Refresh();
+         SetStatus(T("Alle Passpunkte entfernt.", "All control points cleared."));
+      };
 
       _source.PixelSelected += p =>
       {
@@ -422,6 +432,7 @@ internal sealed class RasterWorkspaceView : UserControl, IDisposable
       _showGrid.Content = T("Koordinatengitter", "Coord grid");
       _modelLabel.Text = T("Modell:", "Model:");
       _targetLabel.Text = T("Ziel-CRS:", "Target CRS:");
+      _clearAll.Content = T("Alle Punkte löschen", "Clear all points");
 
       _mode.ItemsSource = new[] { T("Georeferenzieren", "Georeference"), T("Raster umprojizieren", "Reproject raster") };
       _mode.SelectedIndex = modeIndex;
@@ -751,6 +762,8 @@ internal sealed class RasterWorkspaceView : UserControl, IDisposable
       _undo.IsEnabled = !_busy && Align && (_pending is not null || _pairs.Count > 0);
       _cancel.IsEnabled = _busy;
       _undo.IsVisible = _toggle.IsVisible = _remove.IsVisible = Align;
+      _clearAll.IsEnabled = !_busy && Align && (_pending is not null || _pairs.Count > 0);
+      _undo.IsVisible = _toggle.IsVisible = _remove.IsVisible = _clearAll.IsVisible = Align;
    }
 
    private async Task RunAsync(Func<CancellationToken, Task> action)

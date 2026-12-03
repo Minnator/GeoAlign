@@ -619,4 +619,16 @@ public sealed partial class MainWindow : Window
       dialog.Content = panel;
       await dialog.ShowDialog(this);
    }
+   
+   private void OnClearReferenceClick(object? sender, RoutedEventArgs e)
+   {
+      _referenceFilePath = null;
+      _referencePoints = [];
+      _detectedReferenceCrs = null;
+      Vm.TargetCrs = "None";
+      InvalidateCalculation();
+      PairPointRows(preserveSelection: false);
+      Vm.SetDatasetInfo(false, null!, 0, null);
+      Vm.SetStatus("Reference dataset cleared.", "Referenzdatensatz entfernt.");
+   }
 }

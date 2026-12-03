@@ -51,6 +51,7 @@ public sealed class LocStrings : INotifyPropertyChanged
    public string TargetXLabel => De ? "Ziel X" : "Target X";
    public string TargetYLabel => De ? "Ziel Y" : "Target Y";
    public string ResidualLabel => De ? "Restklaffung" : "Residual";
+   public string ClearReferenceTip => De ? "Referenzdatensatz entfernen" : "Clear reference dataset";
    public string ColUse => UseLabel;
    public string ColId => PointIdLabel;
    public string ColSourceX => SourceXLabel;
