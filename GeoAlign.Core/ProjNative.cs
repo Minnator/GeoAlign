@@ -1,4 +1,4 @@
-﻿#region
+#region
 
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -60,4 +60,19 @@ internal static unsafe partial class ProjNative
       double* t,
       nuint st,
       nuint nt);
+
+   // PJ_WKT_TYPE.PJ_WKT1_ESRI in proj.h.
+   internal const int PJ_WKT1_ESRI = 5;
+
+   [LibraryImport(LIB_NAME, EntryPoint = "proj_create", StringMarshalling = StringMarshalling.Utf8)]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   public static partial void* Create(void* ctx, string definition);
+
+   [LibraryImport(LIB_NAME, EntryPoint = "proj_is_crs")]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   public static partial int IsCrs(void* obj);
+
+   [LibraryImport(LIB_NAME, EntryPoint = "proj_as_wkt")]
+   [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+   public static partial byte* AsWkt(void* ctx, void* obj, int type, byte** options);
 }

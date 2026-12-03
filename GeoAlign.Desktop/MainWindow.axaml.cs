@@ -383,8 +383,8 @@ public sealed partial class MainWindow : Window
 
       return extension switch
       {
-         ".shp" or ".gpkg" =>
-             !requiresReprojection,
+         ".shp" => true,
+         ".gpkg" => !requiresReprojection,
 
          ".geojson" or ".gpx" or ".kml" =>
              !requiresReprojection ||
@@ -497,8 +497,13 @@ public sealed partial class MainWindow : Window
 
             case ".shp":
                ShapefileIo.TransformFile(
-                   sourcePath, path,
-                   pipeline.ApplyInPlace);
+                  sourcePath,
+                  path,
+                  pipeline.ApplyInPlace,
+                  pipeline.RequiresReprojection
+                        ? calculation.TargetCrs
+                        : null,
+                  ProjDataDir);
                break;
 
             case ".gpkg":
