@@ -19,7 +19,7 @@ public sealed class PointRow : INotifyPropertyChanged
    public string OriginalText => CoordinateText(Original);
    public string ReferenceText => CoordinateText(Reference);
    public string TransformedText => CoordinateText(Result?.Transformed);
-   public string ResidualText => Result?.Residual is double residual ? residual.ToString("G6") : "—";
+   public string ResidualText => Result?.Residual is double residual ? residual.ToString("0.######") : "—";
 
    public bool IsEnabled
    {
@@ -46,7 +46,7 @@ public sealed class PointRow : INotifyPropertyChanged
    }
 
    private static string CoordinateText(Point2D? point) => point is { } p
-      ? $"{p.X:F6}\n{p.Y:F6}" : "—";
+      ? $"{p.X:0.######}\n{p.Y:0.######}" : "—";
 
    public event PropertyChangedEventHandler? PropertyChanged;
    private void OnPropertyChanged([CallerMemberName] string? name = null) =>

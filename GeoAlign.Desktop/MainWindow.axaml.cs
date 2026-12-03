@@ -280,7 +280,7 @@ public sealed partial class MainWindow : Window
          for (var i = 0; i < result.Points.Count; i++)
             Vm.PointRows[i].Result = result.Points[i];
          Vm.Result = result;
-         Vm.RmseText = resultRmse is double value ? $"RMSE: {value:G6}" : "RMSE: --";
+         Vm.RmseText = resultRmse is double value ? $"RMSE: {value:0.######}" : "RMSE: --";
          Vm.StatusText = pipeline.RequiresAlignment
              ? $"Solved {Vm.SelectedModel} using {result.UsedControlPoints} control points."
              : $"Reprojection validated for {result.Points.Count} points.";
